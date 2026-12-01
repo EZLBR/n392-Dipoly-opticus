@@ -3811,6 +3811,10 @@ body.dark .mobile-menu-btn {
   display: contents;
 }
 
+.order-spec-dialog::backdrop {
+  background: rgb(10 15 26 / 75%);
+}
+
 /* --- Marketplace Footer (moved from inline) --- */
 .marketplace-footer {
   margin-top: 100px;

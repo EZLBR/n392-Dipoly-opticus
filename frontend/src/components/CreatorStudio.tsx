@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useTranslation } from "../contexts/LanguageContext";
 import {
   CreatorStudioProvider,
@@ -6,13 +6,13 @@ import {
 } from "../contexts/CreatorStudioContext";
 import { useCart } from "../contexts/CartContext";
 import { calculateBasePrice } from "../utils/pricing";
-import { dimensions, label } from "../eyewear/config";
+import { label } from "../eyewear/config";
 import { hasUnapprovedCustomization } from "../eyewear/artwork";
 import ThreePreview from "./creator/ThreePreview";
 import TryOnViewport from "./creator/TryOnViewport";
 import CustomizationPanel from "./creator/CustomizationPanel";
 import { SaveDesignModal } from "./creator/CreatorModals";
-import { ArrowLeft, Box, Camera, RotateCw, Check } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bookmark, Box, Camera, CircleAlert, RotateCw, Check } from "lucide-react";
 import "./creator/studio.css";
 
 interface CreatorStudioProps {
@@ -37,16 +37,27 @@ function CreatorStudioInner({ setView, onOpenDesigns }: CreatorStudioProps) {
   } = useCreatorStudio();
   const { language, t } = useTranslation();
 
-  const { addToCart } = useCart();
+  const { addToCart, saving: cartBusy } = useCart();
   const [showSaveModal, setShowSaveModal] = useState(false);
-  const d = dimensions[config.frontModel];
+  const preview = useRef<HTMLElement>(null);
+  const tools = useRef<HTMLElement>(null);
+  const openDesigns = onOpenDesigns || (() => setView("designs"));
+
+  function focusSection(element: HTMLElement | null) {
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
   async function add() {
     if (hasUnapprovedCustomization(config)) {
       showToast(t("decoration-preview"));
       return;
     }
     const result = await addToCart({
-      id: "custom-" + Date.now(),
+      id: "custom-" + crypto.randomUUID(),
       productName:
         label(config.frontModel, language) +
         " · " +
@@ -80,21 +91,21 @@ function CreatorStudioInner({ setView, onOpenDesigns }: CreatorStudioProps) {
         >
           <ArrowLeft size={18} />
         </button>
-        <div>
-          <span className="studio-eyebrow">{t("brand-atelier")}</span>
-          <h1>
-            Creator Studio<span>01</span>
-          </h1>
+        <div className="studio-heading">
+          <h1>{t("studio-redesign-title")}</h1>
+          <span className="studio-draft" role="status">
+            {draftStatus === "saved" ? <Check size={14} /> : <CircleAlert size={14} />}
+            {t(draftStatus === "saved" ? "studio-saved-on-this-device" : "studio-unable-to-save-draft")}
+          </span>
         </div>
-        <span className="studio-draft">
-          <Check size={13} />
-          {draftStatus === "saved"
-            ? t("studio-saved-on-this-device")
-            : t("studio-unable-to-save-draft")}
-        </span>
+        <button type="button" className="studio-designs-shortcut" onClick={openDesigns}>
+          <Bookmark size={17} aria-hidden="true" />{t("landing-saved-designs")}
+        </button>
       </header>
-      <main className="studio-workspace">
+      <div className="studio-workspace">
         <section
+          ref={preview}
+          tabIndex={-1}
           className={
             "studio-stage " +
             (environment === "wooddark" ? "studio-stage-dark" : "")
@@ -119,16 +130,6 @@ function CreatorStudioInner({ setView, onOpenDesigns }: CreatorStudioProps) {
           </div>
           {!tryOnMode && (
             <>
-              <div className="studio-model-caption">
-                <span className="studio-eyebrow">
-                  OPTICUS /{" "}
-                  {label(config.frameMaterial, language).toUpperCase()}
-                </span>
-                <h2>{label(config.frontModel, language)}</h2>
-                <span>
-                  {d.lensWidth} □ {d.bridge} — {d.temple} mm
-                </span>
-              </div>
               <div
                 className="studio-view-controls"
                 aria-label={t("studio-camera-angle")}
@@ -165,20 +166,22 @@ function CreatorStudioInner({ setView, onOpenDesigns }: CreatorStudioProps) {
                     <option value="sunlight">{t("studio-sun")}</option>
                   </select>
                 </label>
-                <p>
-                  {t("studio-drag-to-orbit-scroll-to-zoom")}
-                </p>
               </div>
             </>
           )}
         </section>
-        <aside className="studio-sidebar">
+        <button type="button" className="studio-mobile-edit" onClick={() => focusSection(tools.current)}>
+          {t("studio-redesign-edit")}<ArrowDown size={15} />
+        </button>
+        <aside className="studio-sidebar" ref={tools} tabIndex={-1} aria-label={t("studio-options-customization-steps")}>
           <CustomizationPanel
             onSave={() => setShowSaveModal(true)}
             onCart={add}
+            cartBusy={cartBusy}
+            onPreview={() => focusSection(preview.current)}
           />
         </aside>
-      </main>
+      </div>
       {statusMessage && (
         <div className="studio-toast" role="status">
           {statusMessage}
@@ -187,7 +190,7 @@ function CreatorStudioInner({ setView, onOpenDesigns }: CreatorStudioProps) {
       <SaveDesignModal
         isOpen={showSaveModal}
         onClose={() => setShowSaveModal(false)}
-        onOpenDesigns={onOpenDesigns || (() => setView("designs"))}
+        onOpenDesigns={openDesigns}
       />
     </div>
   );

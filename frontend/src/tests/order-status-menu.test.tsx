@@ -32,11 +32,11 @@ function Session({ role }: { role: Role }) {
 function openMenu(Component: React.ComponentType, role: Role) {
   render(<AuthProvider><LanguageProvider><Session role={role} /><Component /></LanguageProvider></AuthProvider>);
   fireEvent.click(screen.getByText("Authorize"));
-  fireEvent.contextMenu(screen.getByText("Armação teste"));
+  fireEvent.click(screen.getByRole("button", { name: "View details · ABCDEF12" }));
 }
 
 const offered = () => ["Queued", "In production", "Delivered", "Cancelled", "Awaiting payment"]
-  .filter(label => screen.queryByRole("button", { name: label }));
+  .filter(label => screen.queryByRole("button", { name: `Change status · ${label}` }));
 
 beforeEach(() => {
   localStorage.clear();
@@ -59,7 +59,7 @@ describe("order status menu (FEAT-03)", () => {
     orders = [order("Queued")];
     openMenu(FactoryDashboard, "factory");
     expect(offered()).toEqual(["In production", "Delivered"]);
-    fireEvent.click(screen.getByRole("button", { name: "In production" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change status · In production" }));
     expect(updateOrderStatus).toHaveBeenCalledWith(orders[0].publicId, "In production", 3);
   });
 

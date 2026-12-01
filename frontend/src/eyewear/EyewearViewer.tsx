@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Minus, Plus, ScanLine } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -19,6 +20,7 @@ interface Props {
   autoRotate?: boolean;
   view?: CameraView;
   language?: string;
+  showCameraTools?: boolean;
 }
 
 export default function EyewearViewer({
@@ -28,6 +30,7 @@ export default function EyewearViewer({
   autoRotate = false,
   view = "perspective",
   language = "pt",
+  showCameraTools = false,
 }: Props) {
   const t = (key: string) => translate(key, language === "pt" ? "pt" : "en");
   const auth = useAuth();
@@ -283,6 +286,13 @@ export default function EyewearViewer({
         }
         style={{ width: "100%", height: "100%" }}
       />
+      {showCameraTools && !compact && status === "ready" && (
+        <div className="studio-zoom-tools" role="group" aria-label={t("studio-redesign-camera-tools")}>
+          <button type="button" aria-label={t("studio-redesign-zoom-out")} title={t("studio-redesign-zoom-out")} onClick={() => keyboard.current("-")}><Minus size={18} /></button>
+          <button type="button" aria-label={t("studio-redesign-zoom-in")} title={t("studio-redesign-zoom-in")} onClick={() => keyboard.current("+")}><Plus size={18} /></button>
+          <button type="button" aria-label={t("studio-redesign-reset")} title={t("studio-redesign-reset")} onClick={() => changeView.current(view)}><ScanLine size={17} /></button>
+        </div>
+      )}
       {status !== "ready" && (
         <div
           className="eyewear-status"

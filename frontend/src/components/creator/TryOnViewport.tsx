@@ -6,6 +6,9 @@ import { lensShape, proportions } from "../../eyewear/geometry";
 import { frameAppearance, lensAppearance } from "../../eyewear/materials";
 import { isMetal, type EyewearConfig } from "../../eyewear/config";
 import { createTryOnScene, poseFromFace, smoothPose, type TryOnPose } from "../../eyewear/tryon-scene";
+import { useAuth } from "../../contexts/AuthContext";
+import { imageAssetIds } from "../../eyewear/artwork";
+import { useStudioImages } from "../../eyewear/private-images";
 
 /** Contorno 2D de reserva, usado só quando o navegador não tem WebGL. */
 export function drawEyewearOverlay(
@@ -83,10 +86,12 @@ export function drawEyewearOverlay(
 export default function TryOnViewport() {
   const { config, environment, setTryOnMode } = useCreatorStudio();
   const { t } = useTranslation();
+  const auth = useAuth();
+  const { images, failed } = useStudioImages(imageAssetIds(config.artwork), auth?.sessionToken ?? undefined);
   const video = useRef<HTMLVideoElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
-    live = useRef({ config, environment });
-  live.current = { config, environment };
+    live = useRef({ config, environment, images });
+  live.current = { config, environment, images };
   const [state, setState] = useState<
       "loading" | "tracking" | "searching" | "error"
     >("loading"),
@@ -104,6 +109,7 @@ export default function TryOnViewport() {
     // Modelo 3D real do Studio sobre o vídeo; sem WebGL, cai no contorno 2D
     let scene3d: ReturnType<typeof createTryOnScene> | undefined;
     let sceneKey = "";
+    let sceneImages: typeof images | undefined;
     try {
       scene3d = createTryOnScene();
     } catch (error) {
@@ -195,11 +201,12 @@ export default function TryOnViewport() {
               const result = tracker!.detectForVideo(v, performance.now());
               const face = result.faceLandmarks[0];
               if (face && scene3d) {
-                const { config: c, environment: env } = live.current;
+                const { config: c, environment: env, images: currentImages } = live.current;
                 const key = JSON.stringify(c) + env;
-                if (key !== sceneKey) {
-                  scene3d.update(c, env);
+                if (key !== sceneKey || sceneImages !== currentImages) {
+                  scene3d.update(c, env, currentImages);
                   sceneKey = key;
+                  sceneImages = currentImages;
                 }
                 pose = smoothPose(
                   pose,
@@ -264,6 +271,7 @@ export default function TryOnViewport() {
   }, [attempt]);
   return (
     <div className="studio-tryon">
+      {failed.size > 0 && <p role="status">{t("studio-image-unavailable")}</p>}
       <video ref={video} playsInline muted />
       <canvas
         ref={canvas}

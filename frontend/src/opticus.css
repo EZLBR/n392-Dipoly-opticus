@@ -1,0 +1,209 @@
+:root {
+  --optic-paper: #f8f7f1;
+  --optic-card: #fffefa;
+  --optic-soft: #eeede4;
+  --optic-ink: #1c2824;
+  --optic-muted: #54635a;
+  --optic-line: #d7ddd2;
+  --optic-accent: #225444;
+  --optic-accent-deep: #163d32;
+  --optic-on-accent: #fff;
+  --optic-lime: #dbe8b7;
+  --optic-focus: #a24b25;
+  --optic-gutter: clamp(20px, 4.5vw, 76px);
+  --optic-nav-height: 68px;
+  --optic-font: "Outfit", system-ui, sans-serif;
+}
+body.dark {
+  --optic-paper: #151c18;
+  --optic-card: #1f2822;
+  --optic-soft: #29332b;
+  --optic-ink: #f3f5ed;
+  --optic-muted: #b7c6ba;
+  --optic-line: #46574b;
+  --optic-accent: #cfe2a9;
+  --optic-accent-deep: #ddeaaf;
+  --optic-on-accent: #17291e;
+  --optic-focus: #f2ae76;
+}
+body:is(.page-landing, .page-marketplace, .page-create) {
+  margin: 0;
+  background: var(--optic-paper);
+  color: var(--optic-ink);
+  min-height: 100dvh;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+body:is(.page-landing, .page-marketplace, .page-create)::before,
+body:is(.page-landing, .page-marketplace, .page-create)::after {
+  display: none !important;
+}
+.opticus-sr-only, .opticus-skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.opticus-skip:focus {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 150;
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: var(--optic-accent);
+  color: var(--optic-on-accent);
+}
+.opticus-site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  background: var(--optic-paper);
+  color: var(--optic-ink);
+  border-bottom: 1px solid var(--optic-line);
+  font-family: var(--optic-font);
+}
+.opticus-nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(18px, 4vw, 64px);
+  max-width: 1540px;
+  min-height: var(--optic-nav-height);
+  padding: 0 var(--optic-gutter);
+  margin-inline: auto;
+}
+.opticus-wordmark {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  font: 650 22px/1 var(--optic-font);
+  letter-spacing: .17em;
+}
+.opticus-nav-content {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+}
+.opticus-nav-content nav, .opticus-nav-actions { display: flex; align-items: center; gap: clamp(11px, 1.55vw, 22px); }
+.opticus-nav-content nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 3px 0;
+  text-decoration: none;
+  color: var(--optic-muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.opticus-nav-content nav a::after { content: none; }
+.opticus-nav-content nav a:is(.active, :hover) { color: var(--optic-accent); }
+.opticus-nav-content nav a.active { box-shadow: inset 0 -2px var(--optic-accent); }
+.opticus-nav-actions { gap: 8px; margin-left: auto; }
+.opticus-nav-language { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.opticus-nav-language select { color: inherit; background: var(--optic-paper); border: 0; font: inherit; font-size: 12px; }
+.opticus-nav-theme, .opticus-menu-toggle, .opticus-nav-account {
+  border: 1px solid var(--optic-line);
+  background: var(--optic-card);
+  color: var(--optic-ink);
+  border-radius: 100px;
+  min-height: 42px;
+  font: 500 13px/1 var(--optic-font);
+  cursor: pointer;
+}
+.opticus-nav-theme, .opticus-menu-toggle { display: grid; place-items: center; width: 42px; }
+.opticus-nav-account { display: flex; align-items: center; gap: 6px; padding-inline: 14px; }
+.opticus-nav-theme:hover, .opticus-nav-account:hover { background: var(--optic-soft); }
+.opticus-menu-toggle { display: none; }
+.opticus-cart-count {
+  min-width: 18px;
+  padding: 3px 4px;
+  border-radius: 12px;
+  background: var(--optic-accent);
+  color: var(--optic-on-accent);
+  line-height: 1;
+  text-align: center;
+}
+.opticus-surface {
+  background: var(--optic-paper);
+  color: var(--optic-ink);
+  font-family: var(--optic-font);
+  min-height: calc(100dvh - var(--optic-nav-height));
+}
+.opticus-surface :is(h1, h2, h3) { color: inherit; font-family: inherit; }
+.opticus-surface :is(button, input, select) { font-family: inherit; }
+.opticus-container { width: min(100%, 1540px); margin-inline: auto; padding-inline: var(--optic-gutter); }
+.opticus-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  font: 500 15px/1.2 var(--optic-font);
+  min-height: 48px;
+  border-radius: 100px;
+  border: 1px solid transparent;
+  padding: 12px 19px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background .2s ease, color .2s ease, border-color .2s ease, transform .2s ease;
+}
+.opticus-button:disabled { cursor: default; opacity: .6; }
+.opticus-primary, .opticus-primary:hover { background: var(--optic-accent); color: var(--optic-on-accent); }
+.opticus-primary:hover:not(:disabled) { background: var(--optic-accent-deep); transform: translateY(-2px); }
+.opticus-secondary { background: transparent; color: var(--optic-ink); border-color: var(--optic-line); }
+.opticus-secondary:hover:not(:disabled) { background: var(--optic-soft); }
+.opticus-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--optic-accent);
+  text-decoration: none;
+  font-weight: 550;
+}
+.opticus-text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+:is(.opticus-surface, .opticus-site-nav) :is(a, button, input, select, summary):focus-visible {
+  outline: 3px solid var(--optic-focus);
+  outline-offset: 3px;
+}
+.opticus-page-loading {
+  min-height: calc(100dvh - var(--optic-nav-height));
+  display: grid;
+  place-items: center;
+  color: var(--optic-muted);
+  background: var(--optic-paper);
+}
+@media (max-width: 1000px) {
+  :root { --optic-nav-height: 62px; }
+  .opticus-menu-toggle { display: grid; margin-left: auto; }
+  .opticus-nav-content { display: none; }
+  .opticus-nav-content[data-open="true"] {
+    display: grid;
+    gap: 12px;
+    position: absolute;
+    inset: 100% 0 auto;
+    max-height: calc(100dvh - var(--optic-nav-height));
+    overflow-y: auto;
+    padding: 12px var(--optic-gutter) 20px;
+    background: var(--optic-paper);
+    border-bottom: 1px solid var(--optic-line);
+    box-shadow: 0 12px 22px #15251a15;
+  }
+  .opticus-nav-content nav { display: grid; gap: 0; }
+  .opticus-nav-content nav a { font-size: 15px; border-bottom: 1px solid var(--optic-line); min-height: 48px; }
+  .opticus-nav-actions { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opticus-button { transition: none; }
+  .opticus-primary:hover:not(:disabled) { transform: none; }
+}

@@ -1,23 +1,20 @@
-import React, { useState } from "react";
-import type { Order } from "../types/domain";
+import React, { useEffect, useRef, useState } from "react";
+import type { CustomSpecs, Order } from "../types/domain";
+import { resumoDosItens } from "../utils/orderItems";
 import { useAuth } from "../contexts/AuthContext";
 import { useOrder } from "../contexts/OrderContext";
 import { roleKey, useTranslation } from "../contexts/LanguageContext";
-import { label } from "../eyewear/config";
+import { dimensions, label, silhouettes } from "../eyewear/config";
+import { normalizeArtwork } from "../eyewear/artwork";
+import { normalizeSurfacePattern } from "../eyewear/patterns";
+import { formatMoney } from "../utils/money";
 import { nextStatuses } from "../utils/orderStatus";
-import { resumoDosItens } from "../utils/orderItems";
-import { ShoppingBag, Users, Building, ShieldCheck, DollarSign, Clock, Info, ChevronRight, Settings } from "lucide-react";
+import { ShoppingBag, Users, Building, ShieldCheck, DollarSign, Clock, Settings } from "lucide-react";
 import { BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 
 // ID-02: a API identifica pedidos só pelo publicId (UUID). O painel mostra
 // um número curto derivado dele, em vez do id sequencial que deixou de vir.
 const orderNumber = (order: { publicId?: string }) => String(order.publicId ?? "").slice(0, 8).toUpperCase();
-
-const CURRENCY_RATES: Readonly<Record<string, { rate: number; symbol: string }>> = {
-  USD: { rate: 1, symbol: "$" },
-  BRL: { rate: 5.15, symbol: "R$" },
-  EUR: { rate: 0.92, symbol: "€" }
-};
 
 const STATUS_COLORS: Readonly<Record<string, string>> = {
   "Queued": "#eab308",
@@ -53,148 +50,128 @@ const filterOrdersByTime = (orders: Order[], timeRange: string) => {
   });
 };
 
-const getDeliveryStatus = (createdAtStr: Order["createdAt"], status: string, t: (key: string) => string) => {
+const getDeliveryStatus = (status: string, t: (key: string) => string) => {
   if (status === "Delivered") return { color: "#22c55e", label: statusLabel(status, t) };
   if (status === "Cancelled") return { color: "#ef4444", label: statusLabel(status, t) };
-  if (!createdAtStr) return { color: "#6b7280", label: t("dash-unknown-date") };
-
-  const d = new Date(createdAtStr);
-  const deadline = new Date(d.getTime() + 30 * 24 * 60 * 60 * 1000); // +30 dias
-  const diffDays = Math.ceil((deadline.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-
-  if (diffDays > 0) return {
-    color: diffDays > 15 ? "#22c55e" : "#eab308",
-    label: `${diffDays} ${t(diffDays === 1 ? "dash-days-left-singular" : "dash-days-left")}`,
-  };
-  return { color: "#ef4444", label: t("dash-overdue") };
+  return { color: "#a6a9ad", label: t("dash-unset-deadline") };
 };
 
-type OrderMenu = { x: number; y: number; order: Order };
-
-interface OrderContextMenuProps {
-  menu: OrderMenu | null;
-  /** FEAT-03: o menu oferece só as transições aceitas para este papel. */
-  role: string;
-  onClose: () => void;
-  /** CONC-02: `version` é a versão do pedido mostrada na tela. */
-  onUpdateStatus: (publicId: string, status: string, version?: number) => void;
-  onViewDetails: (order: Order) => void;
-}
-
-const OrderContextMenu = ({ menu, role, onClose, onUpdateStatus, onViewDetails }: OrderContextMenuProps) => {
-  const { t } = useTranslation();
-  if (!menu) return null;
-  // FEAT-03: só as transições que o servidor aceita para este papel.
-  const statuses = nextStatuses(menu.order.status, role);
-
-  // Calcula se o menu vai vazar a tela para baixo (assumindo altura ~200px)
-  const isTooLow = menu.y > window.innerHeight - 200;
+const OrderSpecifications = ({ specs }: { specs: CustomSpecs }) => {
+  const { t, language } = useTranslation();
+  const pattern = normalizeSurfacePattern(specs.surfacePattern);
+  const layerCount = normalizeArtwork(specs.artwork).layers.length;
+  const frame = specs.frontModel ?? specs.model ?? specs.shape;
+  const frameDimensions = silhouettes.find(model => model === frame);
+  const measures = frameDimensions && dimensions[frameDimensions];
+  const fields = [
+    ["frontModel", frame],
+    ["frameMaterial", specs.frameMaterial ?? specs.material],
+    ["frameProfile", specs.frameProfile ?? specs.profile],
+    ["color", specs.color], ["finish", specs.finish],
+    ["templeModel", specs.templeModel ?? specs.templeStyle],
+    ["hingeMaterial", specs.hingeMaterial],
+    ["templeTipMaterial", specs.templeTipMaterial],
+    ["nosePadMaterial", specs.nosePadMaterial],
+    ["lensMaterial", specs.lensMaterial],
+    ["isSunglasses", specs.isSunglasses],
+    ["lensTreatments", Array.isArray(specs.lensTreatments)
+      ? specs.lensTreatments.map(treatment => label(treatment, language)).join(", ") || t("dash-no-treatments")
+      : specs.antiReflective ? label("anti_reflective", language) : undefined],
+    ["quantity", (specs as { quantity?: number }).quantity],
+    ["measurements", measures ? `${measures.lensWidth} / ${measures.bridge} / ${measures.temple} mm` : undefined],
+    ["surfacePattern", pattern.style !== "none" ? t(`pattern-${pattern.style}`) : undefined],
+    ["artwork", layerCount > 0 ? `${layerCount} · ${t("dash-artwork-review")}` : undefined],
+  ].filter(([, value]) => typeof value === "string" || typeof value === "boolean" || typeof value === "number");
 
   return (
     <>
-      <div style={{ position: "fixed", inset: 0, zIndex: 9998 }} onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-      <div className="premium-glass-card context-menu" style={{
-        position: "fixed",
-        top: isTooLow ? 'auto' : menu.y,
-        bottom: isTooLow ? (window.innerHeight - menu.y) : 'auto',
-        left: menu.x,
-        zIndex: 9999,
-        padding: "10px", borderRadius: "8px", minWidth: "180px",
-        boxShadow: "0 10px 30px rgba(0,0,0,0.2)", border: "1px solid var(--border-color)"
-      }}>
-        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border-color)", marginBottom: "8px" }}>
-          <strong style={{ fontSize: "12px", color: "var(--color-hint)" }}>{t("dash-order-number")}{orderNumber(menu.order)}</strong>
-        </div>
-        <button className="menu-btn hoverable-row" onClick={() => { onViewDetails(menu.order); onClose(); }} style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", padding: "8px 12px", background: "none", border: "none", color: "var(--text-color)", cursor: "pointer", borderRadius: "6px", textAlign: "left" }}>
-          <Info size={14} /> {t("dash-view-details")}
-        </button>
-        <div style={{ padding: "8px 12px", fontSize: "11px", color: "var(--color-hint)", textTransform: "uppercase", marginTop: "4px" }}>{t("dash-change-status")}</div>
-        {statuses.length === 0 && (
-          <p style={{ padding: "4px 12px", margin: 0, fontSize: "12px", color: "var(--color-hint)" }}>{t("dash-no-status-change")}</p>
-        )}
-        {statuses.map(s => (
-          <button key={s} className="menu-btn hoverable-row" onClick={() => { onUpdateStatus(menu.order.publicId, s, menu.order.version); onClose(); }} style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", padding: "8px 12px", background: "none", border: "none", color: "var(--text-color)", cursor: "pointer", borderRadius: "6px", textAlign: "left" }}>
-            <ChevronRight size={14} /> {statusLabel(s, t)}
-          </button>
-        ))}
-      </div>
+          {fields.length === 0 ? <p>{t("dash-no-specs")}</p> : (
+            <dl style={{ margin: 0 }}>
+              {fields.map(([key, value]) => (
+                <div key={String(key)} style={{ display: "flex", gap: 8, justifyContent: "space-between", padding: "8px 0", overflowWrap: "anywhere" }}>
+                  <dt>{t(`dash-spec-${key}`)}</dt>
+                  <dd style={{ margin: 0, textAlign: "right" }}>
+                    {typeof value === "boolean" ? t(value ? "dash-yes" : "dash-no") : label(String(value), language)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
     </>
   );
 };
 
-const SpecList = ({ specs }: { specs: object }) => {
+const OrderDetailsModal = ({ order, role, onClose, onUpdateStatus }: {
+  order: Order | null;
+  role: string;
+  onClose: () => void;
+  onUpdateStatus: (publicId: string, status: string, version?: number) => Promise<void>;
+}) => {
   const { t, language } = useTranslation();
-  return (
-    <ul style={{ listStyle: "none", padding: 0, margin: 0, color: "var(--text-color)" }}>
-      {Object.entries(specs as Record<string, unknown>).map(([k, v]) => {
-        const key = `dash-spec-${k.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())}`;
-        const translated = t(key);
-        const name = translated === key ? k.replace(/_/g, " ") : translated;
-        let value = String(v);
-        if (typeof v === "boolean") value = t(v ? "dash-yes" : "dash-no");
-        if (typeof v === "string" && translated !== key) value = label(v, language);
-        if (Array.isArray(v) && v.every(item => typeof item === "string")) {
-          value = v.map(item => label(item, language)).join(", ") || t("dash-no-treatments");
-        } else if (v && typeof v === "object") value = JSON.stringify(v);
-        return (
-          <li key={k} style={{ padding: "10px", backgroundColor: "rgba(255,255,255,0.03)", marginBottom: "8px", borderRadius: "8px", display: "flex", gap: "8px", justifyContent: "space-between", overflowWrap: "anywhere" }}>
-            <span style={{ color: "var(--color-hint)" }}>{name}:</span>
-            <strong>{value}</strong>
-          </li>
-        );
-      })}
-      {Object.keys(specs).length === 0 && <li style={{ color: "var(--color-hint)" }}>{t("dash-no-specs")}</li>}
-    </ul>
-  );
-};
-
-const OrderDetailsModal = ({ order, onClose }: { order: Order | null; onClose: () => void }) => {
-  const { t } = useTranslation();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || !order) return;
+    if (typeof element.showModal === "function") {
+      element.showModal();
+      return () => element.close();
+    }
+    element.setAttribute("open", "");
+  }, [order]);
   if (!order) return null;
-  // FEAT-04: um pedido tem vários itens, cada um com a sua especificação. Um
-  // pedido guardado no cache antes disso mostra a especificação do pedido.
-  const itens = order.items ?? [];
+  const items = order.items || [];
+  const statuses = nextStatuses(order.status, role);
   return (
-    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.8)", backdropFilter: "blur(4px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={onClose}>
-      <div className="premium-glass-card" onClick={e => e.stopPropagation()} style={{ width: "90%", maxWidth: "500px", borderRadius: "16px", overflow: "hidden", position: "relative" }}>
+    <dialog ref={dialog} className="premium-glass-card order-spec-dialog" aria-labelledby="order-spec-heading"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      style={{ width: "min(92vw, 500px)", maxHeight: "92dvh", borderRadius: 16, padding: 0, color: "var(--text-color)" }}>
         <div style={{ padding: "24px", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-          <h3 style={{ margin: 0, fontSize: "20px" }}>{t("dash-order-details")}{orderNumber(order)}</h3>
+          <h3 id="order-spec-heading" style={{ margin: 0, fontSize: "20px" }}>{t("dash-order-details")}{orderNumber(order)}</h3>
           <p style={{ margin: "5px 0 0", color: "var(--color-hint)", fontSize: "14px" }}>{resumoDosItens(order)} {t("dash-customer-prefix")} {order.customerName}</p>
+          <p>{statusLabel(order.status, t)} · {formatMoney(Number(order.total), language)}</p>
         </div>
-        <div style={{ padding: "24px", maxHeight: "60vh", overflowY: "auto" }}>
+        <div style={{ padding: "24px" }}>
           <h4 style={{ color: "var(--primary-accent)", marginTop: 0 }}>{t("dash-specs")}</h4>
-          {itens.length === 0 ? <SpecList specs={order.customSpecs || {}} /> : itens.map(item => (
-            <section key={item.publicId} aria-label={item.productName} style={{ marginBottom: "16px" }}>
-              <h5 style={{ margin: "0 0 8px", fontSize: "15px" }}>{item.productName}</h5>
-              <p style={{ margin: "0 0 8px", color: "var(--color-hint)", fontSize: "13px" }}>{t("dash-item-quantity")}: {item.quantity}</p>
-              <SpecList specs={item.customSpecs} />
+          {items.length === 0 ? <OrderSpecifications specs={order.customSpecs || {}} /> : items.map(item => (
+            <section key={item.publicId} aria-label={item.productName} style={{ marginBottom: 20 }}>
+              <h5 style={{ margin: "0 0 8px", fontSize: 16 }}>{item.productName}</h5>
+              <p>{t("dash-item-quantity")}: {item.quantity}</p>
+              <OrderSpecifications specs={item.customSpecs} />
             </section>
           ))}
         </div>
-        <div style={{ padding: "20px", borderTop: "1px solid rgba(255,255,255,0.05)", textAlign: "right" }}>
-          <button className="premium-button" onClick={onClose}>{t("dash-close")}</button>
+        <div style={{ padding: "20px", borderTop: "1px solid rgba(255,255,255,0.05)", display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 }}>
+          {statuses.length === 0 && <p style={{ width: "100%", margin: 0 }}>{t("dash-no-status-change")}</p>}
+          {statuses.map(status => (
+            <button key={status} type="button" className="btn" disabled={updating} onClick={async () => {
+              setUpdating(true);
+              try {
+                await onUpdateStatus(order.publicId, status, order.version);
+                onClose();
+              } finally {
+                setUpdating(false);
+              }
+            }}>{t("dash-change-status")} · {statusLabel(status, t)}</button>
+          ))}
+          <button type="button" className="premium-button" onClick={onClose}>{t("dash-close")}</button>
         </div>
-      </div>
-    </div>
+    </dialog>
   );
 };
 
 export function FactoryDashboard() {
   const { session } = useAuth();
   const { orders, updateOrderStatus } = useOrder();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
   const [timeRange, setTimeRange] = useState("total");
-  const [currency, setCurrency] = useState("USD");
-  const [contextMenu, setContextMenu] = useState<OrderMenu | null>(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
   const [orderError, setOrderError] = useState("");
 
   if (!session || session.role !== "factory") {
     return <p>{t("dash-access-denied")}</p>;
   }
-
-  const { rate, symbol } = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
 
   const allFactoryOrders = orders.filter((o) => o.factoryPublicId && o.factoryPublicId === session.publicId);
   const factoryOrders = filterOrdersByTime(allFactoryOrders, timeRange);
@@ -205,15 +182,10 @@ export function FactoryDashboard() {
     if (result.ok === false) setOrderError(result.error);
   };
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLTableRowElement>, order: Order) => {
-    e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, order });
-  };
-
   // 1. Calculate Summary Stats
-  const totalRevenue = factoryOrders.reduce((sum, order) => sum + (Number(order.total) * rate), 0);
+  const totalRevenue = factoryOrders.reduce((sum, order) => sum + Number(order.total), 0);
   const totalOrders = factoryOrders.length;
-  const avgTicket = totalOrders > 0 ? (totalRevenue / totalOrders).toFixed(2) : 0;
+  const avgTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
   // 2. Calculate Pie Chart (Status Distribution)
   const statusCount: Record<string, number> = { Queued: 0, "In production": 0, Delivered: 0, "Pending Payment": 0 };
@@ -232,7 +204,7 @@ export function FactoryDashboard() {
   factoryOrders.forEach(o => {
     const d = o.createdAt ? o.createdAt.split("T")[0] : t("dash-recent");
     if (!dateMap[d]) dateMap[d] = 0;
-    dateMap[d] += (Number(o.total) * rate);
+    dateMap[d] += Number(o.total);
   });
   const areaData = Object.keys(dateMap).map(d => ({
     date: d,
@@ -248,11 +220,6 @@ export function FactoryDashboard() {
           <option value="year">{t("dash-period-year")}</option>
           <option value="month">{t("dash-period-month")}</option>
           <option value="day">{t("dash-period-day")}</option>
-        </select>
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="premium-select" style={{ padding: "8px 12px", borderRadius: "6px" }}>
-          <option value="USD">{t("dash-currency-usd")}</option>
-          <option value="BRL">{t("dash-currency-brl")}</option>
-          <option value="EUR">{t("dash-currency-eur")}</option>
         </select>
       </div>
 
@@ -271,7 +238,7 @@ export function FactoryDashboard() {
         <div className="premium-glass-card" style={{ padding: "24px", borderRadius: "8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <span style={{ fontSize: "14px", color: "var(--color-hint)" }}>{t("dash-revenue")}</span>
-            <strong style={{ display: "block", fontSize: "32px", fontWeight: "700" }}>{symbol}{totalRevenue.toFixed(2)}</strong>
+            <strong style={{ display: "block", fontSize: "32px", fontWeight: "700" }}>{formatMoney(totalRevenue, language)}</strong>
           </div>
           <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "rgba(16, 185, 129, 0.1)", color: "#10b981" }}>
             <DollarSign size={28} />
@@ -291,7 +258,7 @@ export function FactoryDashboard() {
         <div className="premium-glass-card" style={{ padding: "24px", borderRadius: "8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <span style={{ fontSize: "14px", color: "var(--color-hint)" }}>{t("dash-average-ticket")}</span>
-            <strong style={{ display: "block", fontSize: "32px", fontWeight: "700" }}>{symbol}{avgTicket}</strong>
+            <strong style={{ display: "block", fontSize: "32px", fontWeight: "700" }}>{formatMoney(avgTicket, language)}</strong>
           </div>
           <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "rgba(234, 179, 8, 0.1)", color: "#eab308" }}>
             <DollarSign size={28} />
@@ -315,7 +282,7 @@ export function FactoryDashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
                 <XAxis dataKey="date" stroke="var(--color-hint)" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis stroke="var(--color-hint)" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip contentStyle={{ backgroundColor: "rgba(10, 10, 15, 0.9)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "#fff" }} />
+                <Tooltip formatter={value => formatMoney(Number(value), language)} contentStyle={{ backgroundColor: "rgba(10, 10, 15, 0.9)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "#fff" }} />
                 <Area type="monotone" dataKey="revenue" name={t("dash-revenue")} stroke="#10b981" fillOpacity={1} fill="url(#colorRev)" />
               </AreaChart>
             </ResponsiveContainer>
@@ -352,6 +319,7 @@ export function FactoryDashboard() {
               <th>{t("dash-deadline")}</th>
               <th>{t("dash-status")}</th>
               <th>{t("dash-total")}</th>
+              <th>{t("dash-order-actions")}</th>
             </tr>
           </thead>
           <tbody id="factoryOrdersBody">
@@ -363,9 +331,9 @@ export function FactoryDashboard() {
               </tr>
             ) : (
               factoryOrders.map((order) => {
-                const delivery = getDeliveryStatus(order.createdAt, order.status, t);
+                const delivery = getDeliveryStatus(order.status, t);
                 return (
-                <tr key={order.publicId} onContextMenu={(e) => handleContextMenu(e, order)} style={{ cursor: "context-menu" }} className="hoverable-row">
+                <tr key={order.publicId} className="hoverable-row">
                   <td style={{ fontWeight: "600" }}>{orderNumber(order)}</td>
                   <td>{order.customerName}</td>
                   <td>{resumoDosItens(order)}</td>
@@ -401,7 +369,9 @@ export function FactoryDashboard() {
                       {statusLabel(order.status, t)}
                     </span>
                   </td>
-                  <td>{symbol}{(Number(order.total) * rate).toFixed(2)}</td>
+                  <td>{formatMoney(Number(order.total), language)}</td>
+                  <td><button type="button" className="btn" onClick={() => setSelectedOrderDetails(order)}
+                    aria-label={t("dash-view-details") + " · " + orderNumber(order)}>{t("dash-view-details")}</button></td>
                 </tr>
               )})
             )}
@@ -409,28 +379,23 @@ export function FactoryDashboard() {
         </table>
       </section>
 
-      <OrderContextMenu menu={contextMenu} role={session.role} onClose={() => setContextMenu(null)} onUpdateStatus={handleStatusChange} onViewDetails={setSelectedOrderDetails} />
-      <OrderDetailsModal order={selectedOrderDetails} onClose={() => setSelectedOrderDetails(null)} />
+      <OrderDetailsModal order={selectedOrderDetails} role={session.role} onUpdateStatus={handleStatusChange} onClose={() => setSelectedOrderDetails(null)} />
     </div>
   );
 }
 
 export function StaffDashboard() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { session, users } = useAuth();
   const { orders: allStaffOrders, updateOrderStatus } = useOrder();
 
   const [timeRange, setTimeRange] = useState("total");
-  const [currency, setCurrency] = useState("USD");
-  const [contextMenu, setContextMenu] = useState<OrderMenu | null>(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
   const [orderError, setOrderError] = useState("");
 
   if (!session || session.role !== "staff") {
     return <p>{t("dash-access-denied")}</p>;
   }
-
-  const { rate, symbol } = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
 
   const orders = filterOrdersByTime(allStaffOrders, timeRange);
 
@@ -440,17 +405,12 @@ export function StaffDashboard() {
     if (result.ok === false) setOrderError(result.error);
   };
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLTableRowElement>, order: Order) => {
-    e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, order });
-  };
-
   const clientsCount = users.filter((u) => u.role === "client").length;
   const factoriesCount = users.filter((u) => u.role === "factory").length;
   const staffCount = users.filter((u) => u.role === "staff").length;
 
   // Analytics Calculations
-  const totalRevenue = orders.reduce((sum, order) => sum + (Number(order.total) * rate), 0);
+  const totalRevenue = orders.reduce((sum, order) => sum + Number(order.total), 0);
 
   const statusCount: Record<string, number> = { Queued: 0, "In production": 0, Delivered: 0, "Pending Payment": 0 };
   orders.forEach((o) => {
@@ -467,7 +427,7 @@ export function StaffDashboard() {
   orders.forEach((o) => {
     const fname = o.factoryName || t("dash-unknown-factory");
     if (!factoryMap[fname]) factoryMap[fname] = 0;
-    factoryMap[fname] += (Number(o.total) * rate);
+    factoryMap[fname] += Number(o.total);
   });
   const barData = Object.keys(factoryMap).map((key) => ({
     name: key,
@@ -483,11 +443,6 @@ export function StaffDashboard() {
           <option value="year">{t("dash-period-year")}</option>
           <option value="month">{t("dash-period-month")}</option>
           <option value="day">{t("dash-period-day")}</option>
-        </select>
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="premium-select" style={{ padding: "8px 12px", borderRadius: "6px" }}>
-          <option value="USD">{t("dash-currency-usd")}</option>
-          <option value="BRL">{t("dash-currency-brl")}</option>
-          <option value="EUR">{t("dash-currency-eur")}</option>
         </select>
       </div>
 
@@ -524,7 +479,7 @@ export function StaffDashboard() {
             <DollarSign size={24} />
           </div>
           <div>
-            <strong style={{ display: "block", fontSize: "28px", fontWeight: "700" }}>{symbol}{totalRevenue.toFixed(2)}</strong>
+            <strong style={{ display: "block", fontSize: "28px", fontWeight: "700" }}>{formatMoney(totalRevenue, language)}</strong>
             <span style={{ fontSize: "13px", color: "var(--color-hint)" }}>{t("dash-revenue")}</span>
           </div>
         </div>
@@ -616,7 +571,7 @@ export function StaffDashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
                 <XAxis dataKey="name" stroke="var(--text-color)" fontSize={12} />
                 <YAxis stroke="var(--text-color)" fontSize={12} />
-                <Tooltip contentStyle={{ backgroundColor: "rgba(10, 10, 15, 0.9)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "#fff" }} />
+                <Tooltip formatter={value => formatMoney(Number(value), language)} contentStyle={{ backgroundColor: "rgba(10, 10, 15, 0.9)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "#fff" }} />
                 <Bar dataKey="revenue" name={t("dash-revenue")} fill="#6366f1" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -658,13 +613,14 @@ export function StaffDashboard() {
                   <th>{t("dash-deadline")}</th>
                   <th>{t("dash-status")}</th>
                   <th>{t("dash-total")}</th>
+              <th>{t("dash-order-actions")}</th>
                 </tr>
               </thead>
               <tbody id="staffOrdersBody">
                 {orders.map((order) => {
-                  const delivery = getDeliveryStatus(order.createdAt, order.status, t);
+                  const delivery = getDeliveryStatus(order.status, t);
                   return (
-                  <tr key={order.publicId} onContextMenu={(e) => handleContextMenu(e, order)} style={{ cursor: "context-menu" }} className="hoverable-row">
+                  <tr key={order.publicId} className="hoverable-row">
                     <td style={{ fontWeight: "600" }}>{orderNumber(order)}</td>
                     <td>{order.customerName}</td>
                     <td>{resumoDosItens(order)}</td>
@@ -700,7 +656,9 @@ export function StaffDashboard() {
                         {statusLabel(order.status, t)}
                       </span>
                     </td>
-                    <td>{symbol}{(Number(order.total) * rate).toFixed(2)}</td>
+                    <td>{formatMoney(Number(order.total), language)}</td>
+                  <td><button type="button" className="btn" onClick={() => setSelectedOrderDetails(order)}
+                    aria-label={t("dash-view-details") + " · " + orderNumber(order)}>{t("dash-view-details")}</button></td>
                   </tr>
                 )})}
               </tbody>
@@ -752,8 +710,7 @@ export function StaffDashboard() {
         </section>
       </div>
 
-      <OrderContextMenu menu={contextMenu} role={session.role} onClose={() => setContextMenu(null)} onUpdateStatus={handleStatusChange} onViewDetails={setSelectedOrderDetails} />
-      <OrderDetailsModal order={selectedOrderDetails} onClose={() => setSelectedOrderDetails(null)} />
+      <OrderDetailsModal order={selectedOrderDetails} role={session.role} onUpdateStatus={handleStatusChange} onClose={() => setSelectedOrderDetails(null)} />
     </div>
   );
 }

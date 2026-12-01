@@ -52,9 +52,15 @@ export type UpdateProductDTO = z.infer<typeof updateProductSchema>;
 export const getProductsQuerySchema = z.object({
   categoriaPublicId: publicIdDaCategoria.optional(),
   search: z.string().trim().optional(),
+  minPrice: z.coerce.number().min(0).max(99_999_999.99).optional(),
+  maxPrice: z.coerce.number().min(0).max(99_999_999.99).optional(),
+  sort: z.enum(["price-asc", "price-desc", "name-asc", "newest"]).optional(),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
-});
+}).refine(
+  ({ minPrice, maxPrice }) => minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+  { path: ["maxPrice"], message: "O preço máximo deve ser maior ou igual ao mínimo." },
+);
 
 export type GetProductsQueryDTO = z.infer<typeof getProductsQuerySchema>;
 

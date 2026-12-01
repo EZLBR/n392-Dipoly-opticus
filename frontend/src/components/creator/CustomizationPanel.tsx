@@ -1,5 +1,5 @@
 import { formatMoney } from "../../utils/money";
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useCreatorStudio } from "../../contexts/CreatorStudioContext";
 import { useTranslation } from "../../contexts/LanguageContext";
 import {
@@ -11,17 +11,26 @@ import {
   type EyewearConfig,
 } from "../../eyewear/config";
 import { calculateBasePrice } from "../../utils/pricing";
-import { ArrowRight, Check, Bookmark, ShoppingBag } from "lucide-react";
+import { ArrowRight, Check, Bookmark, Box, ShoppingBag } from "lucide-react";
 import ArtworkPanel from "./ArtworkPanel";
 import { hasUnapprovedCustomization } from "../../eyewear/artwork";
 import PatternControls from "./PatternControls";
 
+const swatches = [
+  ["#202320", "charcoal"], ["#382016", "coffee"], ["#c1a578", "sand"],
+  ["#28574b", "forest"], ["#8b3542", "wine"], ["#72808b", "slate"], ["#e6dccc", "ivory"],
+] as const;
+
 export default function CustomizationPanel({
   onSave,
   onCart,
+  cartBusy,
+  onPreview,
 }: {
   onSave: () => void;
   onCart: () => void;
+  cartBusy?: boolean;
+  onPreview?: () => void;
 }) {
   const {
     config: c,
@@ -31,7 +40,15 @@ export default function CustomizationPanel({
     toggleLensTreatment,
   } = useCreatorStudio();
   const { language, t } = useTranslation();
-  const pt = language === "pt";
+  const fixedTortoise = c.frameMaterial === "acetate" && c.finish === "tortoise";
+  const fixedMaterial = ["gold", "wood", "carbon_fiber"].includes(c.frameMaterial);
+  const editableColor = c.surfacePattern.style !== "none" || (!fixedTortoise && !fixedMaterial);
+  const selectedSwatch = swatches.find(([hex]) => hex === c.color.toLowerCase());
+  const size = dimensions[c.frontModel];
+  const panelBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (panelBody.current) panelBody.current.scrollTop = 0;
+  }, [activeStep]);
   const steps = ["frame", "lenses", "components", "artwork", "review"].map(step => t(`studio-step-${step}`));
   const choices = (
     title: string,
@@ -67,39 +84,11 @@ export default function CustomizationPanel({
             aria-current={activeStep === i + 1 ? "step" : undefined}
             onClick={() => setActiveStep(i + 1)}
           >
-            <span>{String(i + 1).padStart(2, "0")}</span>
             {step}
           </button>
         ))}
       </nav>
-      <div className="studio-panel-scroll">
-        <div className="studio-section-heading">
-          <span className="studio-eyebrow">
-            {t("studio-options-made-for-you")} / 0{activeStep}
-          </span>
-          <h2>
-            {
-              [
-                t("studio-options-your-point-of-view"),
-                t("studio-options-a-fresh-perspective"),
-                t("studio-options-details-that-matter"),
-                t("studio-options-your-mark-your-eyewear"),
-                t("studio-options-uniquely-yours"),
-              ][activeStep - 1]
-            }
-          </h2>
-          <p>
-            {
-              [
-                t("studio-options-start-with-a-silhouette-bring-it"),
-                t("studio-options-explore-clarity-reflections-and-protection"),
-                t("studio-options-personalize-every-point-of-contact"),
-                t("studio-options-write-on-the-frame-and-see"),
-                t("studio-options-check-your-creation-before-continuing"),
-              ][activeStep - 1]
-            }
-          </p>
-        </div>
+      <div className="studio-panel-scroll" ref={panelBody}>
         {activeStep === 1 && (
           <>
             {choices(
@@ -118,27 +107,20 @@ export default function CustomizationPanel({
                 "finish",
                 ["solid", "tortoise", "crystal"],
               )}
-            <fieldset className="studio-field">
+            {editableColor ? <fieldset className="studio-field">
               <legend>
                 {t("studio-options-03-color")}{" "}
-                <small>{c.color.toUpperCase()}</small>
+                <small>{t(selectedSwatch ? `studio-redesign-color-${selectedSwatch[1]}` : "studio-redesign-colors-custom")}</small>
               </legend>
               <div className="studio-swatches">
-                {[
-                  "#202320",
-                  "#382016",
-                  "#c1a578",
-                  "#28574b",
-                  "#8b3542",
-                  "#72808b",
-                  "#e6dccc",
-                ].map((hex) => (
+                {swatches.map(([hex, color]) => (
                   <button
                     key={hex}
-                    aria-label={(t("studio-options-color")) + hex}
+                    aria-label={t(`studio-redesign-color-${color}`)}
+                    title={t(`studio-redesign-color-${color}`)}
                     aria-pressed={c.color === hex}
                     style={{ background: hex }}
-                    onClick={() => patchConfig({ color: hex, finish: "solid" })}
+                onClick={() => patchConfig({ color: hex })}
                   />
                 ))}
                 <label className="studio-custom-color">
@@ -148,17 +130,14 @@ export default function CustomizationPanel({
                     aria-label={t("studio-options-custom-color")}
                     value={c.color}
                     onChange={(e) =>
-                      patchConfig({ color: e.target.value, finish: "solid" })
+                      patchConfig({ color: e.target.value })
                     }
                   />
                 </label>
               </div>
-              {["gold", "wood", "carbon_fiber"].includes(c.frameMaterial) && (
-                <p className="studio-note">
-                  {t("studio-options-this-material-keeps-its-natural-appearance")}
-                </p>
-              )}
-            </fieldset>
+            </fieldset> : (
+              <p className="studio-note">{t(fixedTortoise ? "studio-tortoise-color" : "studio-natural-color")}</p>
+            )}
             {choices(
               t("studio-options-04-rim-profile"),
               "frameProfile",
@@ -205,9 +184,10 @@ export default function CustomizationPanel({
                 ))}
               </div>
             </fieldset>
-            <p className="studio-note">
-              {t("studio-options-photochromic-choose-the-sun-environment-to")}
-            </p>
+            <p className="studio-note">{t("studio-lens-preview-note")}</p>
+            {c.lensTreatments.includes("photochromic") && (
+              <p className="studio-note">{t("studio-photochromic-note")}</p>
+            )}
           </>
         )}
         {activeStep === 3 && (
@@ -218,40 +198,21 @@ export default function CustomizationPanel({
               silhouettes,
             )}
             <fieldset className="studio-field">
-              <legend>
-                {t("studio-options-fold-temples")}{" "}
-                <small>{Math.round((c.templeOpen / 1.35) * 100)}%</small>
-              </legend>
-              <input
-                aria-label={t("studio-options-fold-temples")}
-                type="range"
-                min="0"
-                max="1.35"
-                step=".01"
-                value={Math.max(0, c.templeOpen)}
-                onChange={(e) =>
-                  patchConfig({ templeOpen: Number(e.target.value) })
-                }
-              />
-              <p className="studio-note">
-                {t("studio-options-use-the-side-view-to-inspect")}
-              </p>
+              <legend>{t("studio-temple-preview")}</legend>
+              <div className="studio-options">
+                {([["studio-temples-open", 0], ["studio-temples-folded", 1.35]] as const).map(([key, angle]) => (
+                  <button key={key} type="button" aria-pressed={c.templeOpen === angle}
+                    onClick={() => patchConfig({ templeOpen: angle })}>{t(key)}</button>
+                ))}
+              </div>
+              {c.templeOpen !== 0 && c.templeOpen !== 1.35 && <p className="studio-note">{t("studio-temples-intermediate")}</p>}
             </fieldset>
-            {choices(t("studio-options-nose-pads"), "nosePadMaterial", [
-              "silicone",
-              "titanium",
-              "acetate",
-            ])}
-            {choices(t("studio-options-temple-tips"), "templeTipMaterial", [
-              "acetate",
-              "silicone",
-              "rubber",
-            ])}
-            {choices(t("studio-options-hinges"), "hingeMaterial", [
-              "stainless_steel",
-              "titanium",
-              "gold",
-            ])}
+            <details className="studio-disclosure">
+              <summary>{t("studio-advanced-components")}</summary>
+              {choices(t("studio-options-nose-pads"), "nosePadMaterial", ["silicone", "titanium", "acetate"])}
+              {choices(t("studio-options-temple-tips"), "templeTipMaterial", ["acetate", "silicone", "rubber"])}
+              {choices(t("studio-options-hinges"), "hingeMaterial", ["stainless_steel", "titanium", "gold"])}
+            </details>
           </>
         )}
         {activeStep === 4 && <ArtworkPanel />}
@@ -266,10 +227,8 @@ export default function CustomizationPanel({
                     " · " +
                     label(c.frameProfile, language),
                 ],
-                [
-                  t("studio-options-finish"),
-                  label(c.finish, language) + " · " + c.color.toUpperCase(),
-                ],
+                ...(c.frameMaterial === "acetate" ? [[t("studio-options-finish"), label(c.finish, language)]] : []),
+                ...(editableColor ? [[t("studio-options-03-color"), c.color.toUpperCase()]] : []),
                 [
                   t("studio-options-lenses"),
                   label(c.lensMaterial, language) +
@@ -292,12 +251,7 @@ export default function CustomizationPanel({
                 ],
                 [
                   t("studio-options-reference-dimensions"),
-                  dimensions[c.frontModel].lensWidth +
-                    " □ " +
-                    dimensions[c.frontModel].bridge +
-                    " — " +
-                    dimensions[c.frontModel].temple +
-                    " mm",
+                  `${size.lensWidth} / ${size.bridge} / ${size.temple} mm`,
                 ],
               ].map(([name, value]) => (
                 <div key={name}>
@@ -321,9 +275,12 @@ export default function CustomizationPanel({
             {t("studio-options-configuration-estimate")}
           </span>
           <strong>
-            {formatMoney(calculateBasePrice(c), pt ? "pt" : "en")}
+            {formatMoney(calculateBasePrice(c), language)}
           </strong>
         </div>
+        {onPreview && <button className="studio-mobile-preview" type="button" onClick={onPreview}>
+          <Box size={15} aria-hidden="true" />{t("studio-redesign-preview")}
+        </button>}
         <div className="studio-actions">
           <button className="studio-secondary" onClick={onSave}>
             <Bookmark size={16} />
@@ -338,7 +295,7 @@ export default function CustomizationPanel({
               <ArrowRight size={16} />
             </button>
           ) : (
-            <button className="studio-primary" onClick={onCart} disabled={hasUnapprovedCustomization(c)}>
+            <button className="studio-primary" onClick={onCart} disabled={cartBusy || hasUnapprovedCustomization(c)}>
               <ShoppingBag size={16} />
               {t("studio-options-add-to-bag")}
             </button>

@@ -62,6 +62,23 @@ const lerProduto = (publicId: string) =>
 const nomes = (res: request.Response) => res.body.produtos.map((p: { nome: string }) => p.nome);
 
 describe("produtos — contrato da API (DB-03)", () => {
+  it("filtra e ordena por preço antes de paginar o catálogo público", async () => {
+    await criarProduto({ nome: "Acima", preco: "300.00" });
+    await criarProduto({ nome: "Segundo", preco: "210.00" });
+    await criarProduto({ nome: "Primeiro", preco: "180.50" });
+    await criarProduto({ nome: "Abaixo", preco: "120.00" });
+    await criarProduto({ nome: "Inativo", preco: "190.00", ativo: false });
+
+    const primeira = await request(app).get("/api/products?minPrice=180.50&maxPrice=220&sort=price-asc&limit=1");
+    expect(primeira.status).toBe(200);
+    expect(nomes(primeira)).toEqual(["Primeiro"]);
+    expect(primeira.body).toMatchObject({ total: "2", totalPages: 2 });
+    const segunda = await request(app).get("/api/products?minPrice=180.50&maxPrice=220&sort=price-asc&limit=1&page=2");
+    expect(segunda.status).toBe(200);
+    expect(nomes(segunda)).toEqual(["Segundo"]);
+    expect((await request(app).get("/api/products?minPrice=300&maxPrice=100")).status).toBe(400);
+  });
+
   describe("POST /api/products", () => {
     it("staff cria com estoque zerado, nome aparado e só os campos públicos", async () => {
       const staff = await criarUsuario("staff");

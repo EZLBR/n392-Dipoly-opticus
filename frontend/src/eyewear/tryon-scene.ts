@@ -3,6 +3,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { geometryKey, type EyewearConfig } from "./config";
 import { buildEyewear, proportions, type EyewearModel } from "./geometry";
 import { createMaterials } from "./materials";
+import { createArtworkRenderer } from "./artwork-renderer";
 
 /** Ponto do rosto como o MediaPipe devolve: x e y normalizados (0–1), z na escala da largura. */
 export interface FacePoint { x: number; y: number; z: number }
@@ -110,27 +111,45 @@ export function createTryOnScene() {
   head.add(occluder);
 
   const surfaces = createMaterials();
+  const artwork = createArtworkRenderer();
   let model: EyewearModel | undefined;
   let currentKey = "";
+  let artworkKey = "";
+  let lastImages: ReadonlyMap<string, HTMLImageElement> | undefined;
+  let contextLost = false;
+  const lost = (event: Event) => {
+    event.preventDefault();
+    contextLost = true;
+  };
+  renderer.domElement.addEventListener("webglcontextlost", lost);
 
   return {
     canvas: renderer.domElement,
-    update(config: EyewearConfig, environment: string) {
+    update(config: EyewearConfig, environment: string, images?: ReadonlyMap<string, HTMLImageElement>) {
       const nextKey = geometryKey(config);
       if (nextKey !== currentKey) {
         if (model) {
+          artwork.dispose();
           head.remove(model.group);
           model.dispose();
         }
         model = buildEyewear(config, surfaces.materials);
         head.add(model.group);
         currentKey = nextKey;
+        artworkKey = "";
       }
       // No rosto as hastes ficam sempre abertas, mesmo que o Studio esteja com elas dobradas
       model!.setFold(0);
+      const nextArtworkKey = JSON.stringify(config.artwork);
+      if (nextArtworkKey !== artworkKey || images !== lastImages) {
+        artwork.update(model!, config, images);
+        artworkKey = nextArtworkKey;
+        lastImages = images;
+      }
       surfaces.update(config, environment);
     },
     render(pose: TryOnPose | undefined, width: number, height: number) {
+      if (contextLost) throw new Error("WebGL context lost");
       if (renderer.domElement.width !== width || renderer.domElement.height !== height) {
         renderer.setSize(width, height, false);
         Object.assign(camera, { left: 0, right: width, top: height, bottom: 0 });
@@ -146,12 +165,15 @@ export function createTryOnScene() {
       return renderer.domElement;
     },
     dispose() {
+      renderer.domElement.removeEventListener("webglcontextlost", lost);
+      artwork.dispose();
       model?.dispose();
       surfaces.dispose();
       occluderGeometry.dispose();
       occluderMaterial.dispose();
       reflection.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
     },
   };
 }

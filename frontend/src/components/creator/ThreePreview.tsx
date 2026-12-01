@@ -12,6 +12,7 @@ export default function ThreePreview() {
       autoRotate={autoRotate}
       view={view}
       language={language}
+      showCameraTools
     />
   );
 }

@@ -1,21 +1,19 @@
-import React, { useState } from "react";
+import React from "react";
 import { fullImageCrop, type ImageCrop, type ImageLayer } from "../../eyewear/artwork";
-import { useStudioImages } from "../../eyewear/private-images";
 import { useTranslation } from "../../contexts/LanguageContext";
 
-export default function ImageCropControls({ layer, token, onChange }: {
+export default function ImageCropControls({ layer, image, failed, onRetry, onChange }: {
   layer: ImageLayer;
-  token?: string;
+  image?: HTMLImageElement;
+  failed: boolean;
+  onRetry: () => void;
   onChange: (crop: ImageCrop) => void;
 }) {
   const { t } = useTranslation();
-  const [attempt, retry] = useState(0);
-  const { images, failed } = useStudioImages([layer.assetId], token, attempt);
-  const image = images.get(layer.assetId);
   if (!image) {
-    return failed.has(layer.assetId) ? <p role="status">
+    return failed ? <p role="status">
       {t("studio-image-unavailable")}{" "}
-      <button type="button" className="studio-secondary" onClick={() => retry(n => n + 1)}>{t("try-on-try-again")}</button>
+      <button type="button" className="studio-secondary" onClick={onRetry}>{t("try-on-try-again")}</button>
     </p> : <p role="status">{t("app-loading")}</p>;
   }
 

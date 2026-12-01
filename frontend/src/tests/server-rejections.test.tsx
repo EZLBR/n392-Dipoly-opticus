@@ -194,8 +194,8 @@ describe("server rejection is not local success (#34)", () => {
       mockApi(() => denied(), role);
       render(<Providers><Component /></Providers>);
       const row = (await screen.findByText("Frame A")).closest("tr")!;
-      fireEvent.contextMenu(row);
-      fireEvent.click(screen.getByRole("button", { name: "Entregue" }));
+      fireEvent.click(screen.getByRole("button", { name: /Ver detalhes · / }));
+      fireEvent.click(screen.getByRole("button", { name: "Alterar status · Entregue" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Você não tem permissão para esta ação.");
       expect(row).toHaveTextContent("Na fila");
     });
