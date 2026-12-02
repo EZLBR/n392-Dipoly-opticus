@@ -1,6 +1,8 @@
 import { label, normalizeConfig, type EyewearConfig } from "../../eyewear/config";
 import { calculateBasePrice } from "../../utils/pricing";
 import { translate } from "../../contexts/LanguageContext";
+import { resolveUrl } from "../../api/client";
+import { isPublicId } from "../../utils/publicId";
 
 export interface StudioModel {
   id: string;
@@ -52,6 +54,21 @@ export const studioModels: StudioModel[] = [
   }),
   model("base-square-metal", "Titan Edge", "square", "titanium", "titan-edge"),
 ];
+export const baseColor = (model: StudioModel) =>
+  model.config.finish === "tortoise" ? "tortoise" : model.material === "acetate" ? "green" : "silver";
+
+export function selectStudioModel(model: StudioModel) {
+  localStorage.setItem("opticus_active_product_config", JSON.stringify({ id: model.id, config: model.config }));
+  localStorage.setItem("opticus_active_product", model.id);
+  localStorage.removeItem("opticus_active_design");
+  localStorage.removeItem("opticus_active_design_id");
+}
+
+export function priceValue(value: string | null) {
+  if (value === null || !/^\d+(?:[.,]\d{1,2})?$/.test(value)) return undefined;
+  const amount = Number(value.replace(",", "."));
+  return amount <= 99_999_999.99 ? amount : undefined;
+}
 export const shapeLabel = (shape: string, pt: boolean) =>
   shape === "round" ? label("round", pt ? "pt" : "en") : translate("market-shape-square", pt ? "pt" : "en");
 export const materialLabel = (material: string, pt: boolean) =>
@@ -110,21 +127,68 @@ export interface StorePage {
   total: number;
   totalPages: number;
 }
+export const storeSorts = ["newest", "price-asc", "price-desc", "name-asc"] as const;
+export type StoreSort = typeof storeSorts[number];
+export interface StoreFilters {
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: StoreSort;
+}
+
+function toStoreProduct(value: unknown): StoreProduct {
+  if (!value || typeof value !== "object") throw new Error("Invalid product");
+  const p = value as Record<string, unknown>;
+  const price = Number(p.preco);
+  if (!isPublicId(p.publicId) || typeof p.nome !== "string" || p.preco == null ||
+      !Number.isFinite(price) || price < 0) throw new Error("Invalid product");
+  const stock = Number(p.estoque_quantidade);
+  return {
+    id: p.publicId,
+    name: p.nome,
+    price,
+    description: typeof p.descricao === "string" ? p.descricao : "",
+    image: typeof p.imagem_url === "string" && /^(https?:\/\/|\/(?!\/))/.test(p.imagem_url)
+      ? p.imagem_url : null,
+    category: typeof p.categoria_nome === "string" ? p.categoria_nome : "",
+    stock: p.estoque_quantidade != null && Number.isFinite(stock) ? stock : null,
+  };
+}
+
+export async function fetchStoreProduct(id: string, signal: AbortSignal): Promise<StoreProduct | null> {
+  if (!isPublicId(id)) return null;
+  const response = await fetch(resolveUrl(`/products/${encodeURIComponent(id)}`), { signal });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Product unavailable");
+  const data = await response.json();
+  return data?.ativo === false ? null : toStoreProduct(data);
+}
+
+export async function fetchStoreCategories(signal: AbortSignal): Promise<Array<{ id: string; name: string }>> {
+  const response = await fetch(resolveUrl("/categories"), { signal });
+  if (!response.ok) throw new Error("Categories unavailable");
+  const data = await response.json();
+  if (!Array.isArray(data)) throw new Error("Invalid categories");
+  return data.flatMap(item => isPublicId(item?.publicId) && typeof item.nome === "string"
+    ? [{ id: item.publicId, name: item.nome }] : []);
+}
+
 export async function fetchStorePage(
   page: number,
   query: string,
   signal: AbortSignal,
+  filters: StoreFilters = {},
 ): Promise<StorePage> {
-  let api = (
-    import.meta.env.VITE_API_URL || "http://localhost:5000/api"
-  ).replace(/\/$/, "");
-  if (!api.endsWith("/api")) api += "/api";
   const params = new URLSearchParams({
     page: String(page),
     limit: "12",
     search: query,
   });
-  const response = await fetch(`${api}/products?${params}`, { signal });
+  if (filters.category) params.set("categoriaPublicId", filters.category);
+  if (filters.minPrice !== undefined) params.set("minPrice", String(filters.minPrice));
+  if (filters.maxPrice !== undefined) params.set("maxPrice", String(filters.maxPrice));
+  if (filters.sort) params.set("sort", filters.sort);
+  const response = await fetch(resolveUrl(`/products?${params}`), { signal });
   if (!response.ok) throw new Error("Catalog unavailable");
   const data = await response.json();
   // API-04: as respostas de sucesso não trazem mais o envelope `success`.
@@ -139,33 +203,6 @@ export async function fetchStorePage(
     totalPages < 0
   )
     throw new Error("Invalid pagination");
-  const products = data.produtos.map(
-    (p: Record<string, unknown>): StoreProduct => {
-      const price = Number(p.preco);
-      if (
-        typeof p.publicId !== "string" ||
-        typeof p.nome !== "string" ||
-        p.preco == null ||
-        !Number.isFinite(price) ||
-        price < 0
-      )
-        throw new Error("Invalid product");
-      return {
-        // ID-02: a API expõe só o publicId do produto.
-        id: p.publicId,
-        name: p.nome,
-        price,
-        description: typeof p.descricao === "string" ? p.descricao : "",
-        image:
-          typeof p.imagem_url === "string" &&
-          /^(https?:\/\/|\/(?!\/))/.test(p.imagem_url)
-            ? p.imagem_url
-            : null,
-        category: typeof p.categoria_nome === "string" ? p.categoria_nome : "",
-        stock:
-          p.estoque_quantidade == null ? null : Number(p.estoque_quantidade),
-      };
-    },
-  );
+  const products = data.produtos.map(toStoreProduct);
   return { products, total, totalPages };
 }

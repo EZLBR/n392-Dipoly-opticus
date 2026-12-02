@@ -1,5 +1,6 @@
 export const artworkZones = ["front-left", "front-right", "temple-left", "temple-right"] as const;
 export const artworkFonts = ["sans", "serif", "mono"] as const;
+export const artworkFontFamilies = { sans: "Arial, sans-serif", serif: "Georgia, serif", mono: "monospace" };
 export type ArtworkZone = typeof artworkZones[number];
 export type ArtworkFont = typeof artworkFonts[number];
 export interface TextLayer {

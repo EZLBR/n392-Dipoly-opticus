@@ -1,283 +1,162 @@
+import React, { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Glasses, Search } from "lucide-react";
+import { useTranslation } from "../../contexts/LanguageContext";
+import { isPublicId } from "../../utils/publicId";
 import { formatMoney } from "../../utils/money";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Glasses,
-  RotateCw,
-  Search,
-  X,
-} from "lucide-react";
-import { fetchStorePage, type StorePage, type StoreProduct } from "./catalog";
-import { translate } from "../../contexts/LanguageContext";
+import { fetchStoreCategories, fetchStorePage, priceValue, storeSorts, type StorePage, type StoreSort } from "./catalog";
+import ProductImage from "./ProductImage";
 
-function ProductImage({ product, pt }: { product: StoreProduct; pt: boolean }) {
-  const t = (key: string) => translate(key, pt ? "pt" : "en");
-  const [failed, setFailed] = useState(false);
-  return product.image && !failed ? (
-    <img
-      src={product.image}
-      alt={product.name}
-      width="600"
-      height="480"
-      loading="lazy"
-      decoding="async"
-      onError={() => setFailed(true)}
-    />
-  ) : (
-    <div className="market-image-placeholder">
-      <Glasses size={44} strokeWidth={1} />
-      <span>{t("store-image-unavailable")}</span>
-    </div>
-  );
-}
+export default function StoreCatalog() {
+  const { t, language } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const categoryParam = params.get("category");
+  const category = isPublicId(categoryParam) ? categoryParam : "";
+  const pageParam = Number(params.get("page"));
+  const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  const minPrice = priceValue(params.get("from"));
+  const maxPrice = priceValue(params.get("to"));
+  const orderParam = params.get("sort") as StoreSort;
+  const sort = storeSorts.includes(orderParam) ? orderParam : "newest";
+  const [search, setSearch] = useState(query);
+  const [min, setMin] = useState(params.get("from") ?? "");
+  const [max, setMax] = useState(params.get("to") ?? "");
+  const [attempt, retry] = useState(0);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [categoryError, setCategoryError] = useState(false);
+  const [data, setData] = useState<StorePage>();
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const activeFilters = Boolean(query || category || minPrice !== undefined || maxPrice !== undefined || sort !== "newest");
+  const invalidRange = (Boolean(min) && priceValue(min) === undefined) || (Boolean(max) && priceValue(max) === undefined) ||
+    (priceValue(min) ?? 0) > (priceValue(max) ?? Infinity);
+  const fromParam = params.get("from") ?? "";
+  const toParam = params.get("to") ?? "";
 
-export default function StoreCatalog({ pt }: { pt: boolean }) {
-  const t = (key: string) => translate(key, pt ? "pt" : "en");
-  const [search, setSearch] = useState("");
-  const [request, setRequest] = useState({ page: 1, query: "", revision: 0 });
-  const [data, setData] = useState<StorePage>({
-    products: [],
-    total: 0,
-    totalPages: 0,
-  });
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-  const [selected, setSelected] = useState<StoreProduct | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const money = (value: number) => formatMoney(value, pt ? "pt" : "en");
+  useEffect(() => { setSearch(query); setMin(fromParam); setMax(toParam); }, [query, fromParam, toParam]);
   useEffect(() => {
     const controller = new AbortController();
-    let disposed = false;
+    fetchStoreCategories(controller.signal).then(result => {
+      if (!controller.signal.aborted) setCategories(result);
+    }, () => { if (!controller.signal.aborted) setCategoryError(true); });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    let current = true;
     const timeout = setTimeout(() => controller.abort(), 12000);
     setStatus("loading");
-    fetchStorePage(request.page, request.query, controller.signal)
-      .then((result) => {
-        if (!disposed) {
-          setData(result);
-          setStatus("ready");
-        }
-      })
-      .catch(() => {
-        if (!disposed) setStatus("error");
-      })
-      .finally(() => clearTimeout(timeout));
-    return () => {
-      disposed = true;
-      controller.abort();
-      clearTimeout(timeout);
-    };
-  }, [request]);
-  useEffect(() => {
-    if (selected && dialog.current && !dialog.current.open)
-      dialog.current.showModal();
-  }, [selected]);
-  return (
-    <div className="market-store">
-      <p className="market-catalog-intro">
-        {t("store-products-listed-by-the-store-to")}
-      </p>
-      <form
-        className="market-toolbar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setRequest({
-            page: 1,
-            query: search.trim(),
-            revision: request.revision + 1,
-          });
-        }}
-      >
-        <label className="market-search">
-          <Search size={17} />
-          <span className="market-sr-only">
-            {t("store-search-the-store-catalog")}
-          </span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              t("store-search-by-name-or-description")
-            }
-          />
+    const validRange = (minPrice ?? 0) <= (maxPrice ?? Infinity);
+    fetchStorePage(page, query, controller.signal, {
+      category, minPrice: validRange ? minPrice : undefined, maxPrice: validRange ? maxPrice : undefined,
+      sort: sort === "newest" ? undefined : sort,
+    }).then(result => {
+      if (current) { setData(result); setStatus("ready"); }
+    }, () => { if (current) setStatus("error"); }).finally(() => clearTimeout(timeout));
+    return () => { current = false; controller.abort(); clearTimeout(timeout); };
+  }, [query, category, minPrice, maxPrice, sort, page, attempt]);
+
+  function submitFilters(event: React.FormEvent) {
+    event.preventDefault();
+    if (invalidRange) return;
+    const next = new URLSearchParams(params);
+    for (const [key, value] of [["q", search.trim()], ["from", min], ["to", max]]) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete("page");
+    setParams(next, { preventScrollReset: true });
+    if (next.toString() === params.toString()) retry(value => value + 1);
+  }
+
+  function edit(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (key !== "page") next.delete("page");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { preventScrollReset: true });
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    for (const key of ["q", "from", "to", "category", "sort", "page"]) next.delete(key);
+    setParams(next, { preventScrollReset: true });
+  }
+
+  return <div className="marketplace-store">
+    <form className="marketplace-store-form" onSubmit={submitFilters}>
+      <div className="marketplace-toolbar">
+        <label className="marketplace-search">
+          <Search size={18} aria-hidden="true" />
+          <span className="opticus-sr-only">{t("store-search-the-store-catalog")}</span>
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t("store-search-by-name-or-description")} />
         </label>
-        <button className="market-button secondary" type="submit">
-          {t("store-search")}
-          <ArrowRight size={16} />
+        <label className="marketplace-sort">
+          <span>{t("market-sort-by")}</span>
+          <select value={sort} onChange={event => edit("sort", event.target.value)}>
+            <option value="newest">{t("catalog-newest")}</option>
+            <option value="price-asc">{t("market-price-low-to-high")}</option>
+            <option value="price-desc">{t("market-price-high-to-low")}</option>
+            <option value="name-asc">{t("market-name-a-z")}</option>
+          </select>
+        </label>
+      </div>
+      <div className="marketplace-store-controls">
+        {categories.length > 0 && <label>{t("catalog-category")}
+          <select value={category} onChange={event => edit("category", event.target.value)}>
+            <option value="">{t("catalog-all-categories")}</option>
+            {categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+        <label>{t("catalog-price-min")}<input type="text" inputMode="decimal" value={min} onChange={event => setMin(event.target.value)} /></label>
+        <label>{t("catalog-price-max")}<input type="text" inputMode="decimal" value={max} onChange={event => setMax(event.target.value)} /></label>
+        <button type="submit" className="opticus-button opticus-primary" disabled={invalidRange}>{t("store-search")}</button>
+        {activeFilters && <button type="button" className="marketplace-clear" onClick={clearFilters}>{t("catalog-clear")}</button>}
+      </div>
+      {invalidRange && <p className="marketplace-error" role="alert">{t("catalog-price-invalid")}</p>}
+      {categoryError && <p className="marketplace-note">{t("catalog-category-unavailable")}</p>}
+    </form>
+    {status === "loading" && <div role="status">
+      <p className="marketplace-count">{t("store-loading-store-catalog")}</p>
+      <div className="marketplace-grid" aria-hidden="true">{[0, 1, 2].map(item => <div className="marketplace-skeleton" key={item} />)}</div>
+    </div>}
+    {status === "error" && <div className="marketplace-state" role="alert">
+      <Glasses size={31} aria-hidden="true" />
+      <h2>{t("store-the-catalog-could-not-be-loaded")}</h2>
+      <p>{t("store-please-try-again-studio-models-are")}</p>
+      <button className="opticus-button opticus-secondary" type="button" onClick={() => retry(value => value + 1)}>{t("try-on-try-again")}</button>
+    </div>}
+    {status === "ready" && data && <>
+      <p className="marketplace-count" role="status">{data.total} {t(data.total === 1 ? "catalog-product-singular" : "store-products-found")}</p>
+      {data.products.length ? <div className="marketplace-grid">
+        {data.products.map(product => <article className="marketplace-card" key={product.id}>
+          <Link className="marketplace-store-card-link" to={`/marketplace/produtos/${product.id}?${params}`}
+            aria-label={`${t("store-view-details")} ${product.name}`}>
+            <div className="marketplace-card-media">
+              <ProductImage key={product.image} product={product} />
+            </div>
+            <div className="marketplace-card-body">
+              <p>{product.category || t("store-store-collection")}</p>
+              <div className="marketplace-card-title"><h2>{product.name}</h2><strong>{formatMoney(product.price, language)}</strong></div>
+              <span className="opticus-text-link marketplace-action">{t("store-view-details")}<ArrowUpRight size={15} /></span>
+            </div>
+          </Link>
+        </article>)}
+      </div> : <div className="marketplace-state">
+        <Glasses size={31} aria-hidden="true" />
+        <h2>{t(activeFilters ? "store-no-products-found" : "store-the-collection-is-on-its-way")}</h2>
+        <p>{t(activeFilters ? "store-try-another-name-or-description" : "store-the-store-has-not-published-products")}</p>
+        {activeFilters && <button type="button" className="opticus-button opticus-secondary" onClick={clearFilters}>{t("catalog-clear")}</button>}
+      </div>}
+      {(data.totalPages > 1 || page > 1) && <div className="marketplace-pagination">
+        <button type="button" className="opticus-button opticus-secondary" disabled={page <= 1} onClick={() => edit("page", String(page - 1))}>
+          <ArrowLeft size={16} />{t("store-previous")}
         </button>
-      </form>
-      {status === "loading" && (
-        <div role="status" className="market-loading">
-          <p>
-            {t("store-loading-store-catalog")}
-          </p>
-          <div className="market-grid" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <div className="market-skeleton" key={i} />
-            ))}
-          </div>
-        </div>
-      )}
-      {status === "error" && (
-        <div className="market-state" role="alert">
-          <Glasses size={30} />
-          <h3>
-            {t("store-the-catalog-could-not-be-loaded")}
-          </h3>
-          <p>
-            {t("store-please-try-again-studio-models-are")}
-          </p>
-          <button
-            className="market-button secondary"
-            onClick={() =>
-              setRequest({ ...request, revision: request.revision + 1 })
-            }
-          >
-            <RotateCw size={15} />
-            {t("try-on-try-again")}
-          </button>
-        </div>
-      )}
-      {status === "ready" && (
-        <>
-          <p className="market-store-count" role="status">
-            {data.total} {t("store-products-found")}
-          </p>
-          {data.products.length === 0 ? (
-            <div className="market-state">
-              <Glasses size={30} />
-              <h3>
-                {request.query
-                  ? t("store-no-products-found")
-                  : t("store-the-collection-is-on-its-way")}
-              </h3>
-              <p>
-                {request.query
-                  ? t("store-try-another-name-or-description")
-                  : t("store-the-store-has-not-published-products")}
-              </p>
-              {request.query && (
-                <button
-                  className="market-button secondary"
-                  onClick={() => {
-                    setSearch("");
-                    setRequest({
-                      page: 1,
-                      query: "",
-                      revision: request.revision + 1,
-                    });
-                  }}
-                >
-                  {t("store-clear-search")}
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="market-grid">
-              {data.products.map((product) => (
-                <article className="market-card" key={product.id}>
-                  <div className="market-card-image store">
-                    <ProductImage
-                      key={product.image}
-                      product={product}
-                      pt={pt}
-                    />
-                  </div>
-                  <div className="market-card-info">
-                    <p>
-                      {product.category ||
-                        (t("store-store-collection"))}
-                    </p>
-                    <div>
-                      <h3>{product.name}</h3>
-                      <span>{money(product.price)}</span>
-                    </div>
-                    <button
-                      className="market-text-link"
-                      aria-label={`${t("store-view-details")} ${product.name}`}
-                      onClick={() => setSelected(product)}
-                    >
-                      {t("store-view-details")}
-                      <ArrowRight size={15} />
-                      <span className="market-sr-only"> {product.name}</span>
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-          {data.totalPages > 1 && (
-            <nav
-              className="market-pagination"
-              aria-label={t("store-catalog-pagination")}
-            >
-              <button
-                className="market-button secondary"
-                disabled={request.page <= 1}
-                onClick={() =>
-                  setRequest({ ...request, page: request.page - 1 })
-                }
-              >
-                <ArrowLeft size={15} />
-                {t("store-previous")}
-              </button>
-              <span>
-                {t("store-page")} {request.page} / {data.totalPages}
-              </span>
-              <button
-                className="market-button secondary"
-                disabled={request.page >= data.totalPages}
-                onClick={() =>
-                  setRequest({ ...request, page: request.page + 1 })
-                }
-              >
-                {t("store-next")}
-                <ArrowRight size={15} />
-              </button>
-            </nav>
-          )}
-          <p className="market-price-note">
-            {t("store-prices-note")}
-          </p>
-        </>
-      )}
-      {selected && (
-        <dialog
-          className="market-dialog"
-          ref={dialog}
-          aria-labelledby="store-product-title"
-          onCancel={() => setSelected(null)}
-          onClose={() => setSelected(null)}
-        >
-          <button
-            autoFocus
-            className="market-dialog-close"
-            onClick={() => dialog.current?.close()}
-            aria-label={t("store-close-details")}
-          >
-            <X size={20} />
-          </button>
-          <div className="market-card-image store">
-            <ProductImage key={selected.image} product={selected} pt={pt} />
-          </div>
-          <span className="market-eyebrow">{selected.category}</span>
-          <h2 id="store-product-title">{selected.name}</h2>
-          <p className="market-detail-price">{money(selected.price)}</p>
-          <p>
-            {selected.description ||
-              (t("store-the-store-has-not-added-a"))}
-          </p>
-          {Number.isFinite(selected.stock) && (
-            <p>
-              {selected.stock! > 0
-                ? t("store-in-stock")
-                : t("store-currently-unavailable")}
-            </p>
-          )}
-        </dialog>
-      )}
-    </div>
-  );
+        <span>{t("store-page")} {page} / {Math.max(data.totalPages, 1)}</span>
+        <button type="button" className="opticus-button opticus-secondary" disabled={page >= data.totalPages} onClick={() => edit("page", String(page + 1))}>
+          {t("store-next")}<ArrowRight size={16} />
+        </button>
+      </div>}
+    </>}
+  </div>;
 }

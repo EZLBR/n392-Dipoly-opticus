@@ -5,10 +5,11 @@ import { useTranslation } from "../../contexts/LanguageContext";
 import { artworkZones, artworkFonts, MAX_ARTWORK_LAYERS, MAX_TEXT_CHARACTERS,
   fullImageCrop, imageAssetIds, isImageLayer,
   type ArtworkLayer, type ArtworkZone, type DrawingLayer, type ImageLayer, type TextLayer } from "../../eyewear/artwork";
-import { isCurrentImageSession } from "../../eyewear/private-images";
+import { isCurrentImageSession, useStudioImages } from "../../eyewear/private-images";
 import DrawingControls from "./DrawingControls";
 import ImageAssetPicker from "./ImageAssetPicker";
 import ImageCropControls from "./ImageCropControls";
+import ArtworkPlacement from "./ArtworkPlacement";
 
 export default function ArtworkPanel() {
   const { config, patchConfig, setCameraView, setAutoRotate, setTryOnMode, drawingRedo, setLayerRedo } = useCreatorStudio();
@@ -25,6 +26,9 @@ export default function ArtworkPanel() {
   const drawing = selectedLayer && "kind" in selectedLayer && selectedLayer.kind === "drawing" ? selectedLayer : undefined;
   const image = selectedLayer && isImageLayer(selectedLayer) ? selectedLayer : undefined;
   const positionedLayer = selected ?? image;
+  const [imageAttempt, retryImage] = useState(0);
+  const imageAssets = useStudioImages(image ? [image.assetId] : [], token, imageAttempt);
+  const imagePreview = image && imageAssets.images.get(image.assetId);
   const setLayers = (nextLayers: ArtworkLayer[], version = config.artwork.version) =>
     patchConfig({ artwork: { version, layers: nextLayers } });
   const update = (patch: Partial<TextLayer>) => setLayers(layers.map(layer =>
@@ -90,6 +94,13 @@ export default function ArtworkPanel() {
       <input aria-label={name} type="range" min={min} max={max} step={step} value={positionedLayer[field]}
         onChange={event => (image ? updateImage : update)({ [field]: Number(event.target.value) })} />
     </div>;
+  const placement = (layer: TextLayer | ImageLayer) => (
+    <ArtworkPlacement key={`${layer.id}:${layer.zone}`} layer={layer} image={imagePreview}
+      onPositionChange={isImageLayer(layer) ? updateImage : update}>
+      {range("x", t("artwork-horizontal-position"), -1, 1, 0.01)}
+      {range("y", t("artwork-vertical-position"), -1, 1, 0.01)}
+    </ArtworkPlacement>
+  );
   return <div className="studio-art-panel">
     <p className="studio-note">{t("artwork-personalize-the-front-and-temples-lenses")}</p>
     <div className="studio-art-layer-header">
@@ -114,7 +125,6 @@ export default function ArtworkPanel() {
           : t(layer.kind === "image" ? "studio-image-layer" : "drawing-layer")}
       </button>)}
     </div>}
-    {!selectedLayer && <p className="studio-art-empty">{t("artwork-empty")}</p>}
     {selected && <fieldset className="studio-field studio-art-fields">
       <legend>{t("artwork-edit-text")}</legend>
       <label>{t("artwork-text")}
@@ -133,8 +143,7 @@ export default function ArtworkPanel() {
       <label className="studio-art-color">{t("artwork-text-color")}
         <input aria-label={t("artwork-text-color")} type="color" value={selected.color} onChange={event => update({ color: event.target.value })} />
       </label>
-      {range("x", t("artwork-horizontal-position"), -1, 1, 0.02)}
-      {range("y", t("artwork-vertical-position"), -1, 1, 0.02)}
+      {placement(selected)}
       {range("size", t("artwork-text-size"), 0.25, 1, 0.01)}
       {range("rotation", t("artwork-rotation"), -30, 30, 1)}
       <button className="studio-secondary studio-art-remove" type="button" onClick={removeSelected}>
@@ -154,11 +163,11 @@ export default function ArtworkPanel() {
     {image && <fieldset className="studio-field studio-art-fields">
       <legend>{t("studio-image-edit")}</legend>
       {region(image)}
-      {range("x", t("artwork-horizontal-position"), -1, 1, 0.02)}
-      {range("y", t("artwork-vertical-position"), -1, 1, 0.02)}
+      {placement(image)}
       {range("size", t("studio-image-scale"), 0.25, 1, 0.01)}
       {range("rotation", t("artwork-rotation"), -30, 30, 1)}
-      <ImageCropControls layer={image} token={token} onChange={crop => updateImage({ crop })} />
+      <ImageCropControls layer={image} image={imagePreview} failed={imageAssets.failed.has(image.assetId)}
+        onRetry={() => retryImage(attempt => attempt + 1)} onChange={crop => updateImage({ crop })} />
       <div className="studio-drawing-actions">
         {token && <button type="button" className="studio-secondary" onClick={() => setImagePicker({ replaceId: image.id })}>
           {t("studio-image-replace")}

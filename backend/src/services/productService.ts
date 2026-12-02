@@ -104,12 +104,17 @@ export class ProductService {
     return toProductDetail(produto);
   }
 
-  /** Lista os produtos ativos, do mais novo para o mais antigo. */
-  static async list({ categoriaPublicId, search, page, limit }: GetProductsQueryDTO): Promise<PaginatedProductsDTO> {
+  static async list({ categoriaPublicId, search, page, limit, minPrice, maxPrice, sort }: GetProductsQueryDTO): Promise<PaginatedProductsDTO> {
     const termo = search ? escaparCuringas(search) : undefined;
     const where: Prisma.ProdutoWhereInput = {
       ativo: true,
       ...(categoriaPublicId ? { categoria: { publicId: categoriaPublicId } } : {}),
+      ...(minPrice !== undefined || maxPrice !== undefined ? {
+        preco: {
+          gte: minPrice === undefined ? undefined : emDecimal(minPrice),
+          lte: maxPrice === undefined ? undefined : emDecimal(maxPrice),
+        },
+      } : {}),
       ...(termo
         ? {
             OR: [
@@ -119,11 +124,14 @@ export class ProductService {
           }
         : {}),
     };
+    const mainSort: Prisma.ProdutoOrderByWithRelationInput = sort === "price-asc" ? { preco: "asc" }
+      : sort === "price-desc" ? { preco: "desc" }
+      : sort === "name-asc" ? { nome: "asc" } : { criadoEm: "desc" };
 
     const [produtos, total] = await Promise.all([
       prisma.produto.findMany({
         where,
-        orderBy: [{ criadoEm: "desc" }, { id: "desc" }],
+        orderBy: [mainSort, { id: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
         select: CAMPOS_PRODUTO,

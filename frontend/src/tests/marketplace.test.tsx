@@ -9,6 +9,9 @@ import {
   within,
 } from "@testing-library/react";
 import Marketplace from "../components/Marketplace";
+import LandingPage from "../components/LandingPage";
+import ProductPage from "../components/marketplace/ProductPage";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { LanguageProvider } from "../contexts/LanguageContext";
 import {
   fetchStorePage,
@@ -27,12 +30,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-const mount = () => {
+const mount = (path = "/marketplace") => {
   const navigate = vi.fn();
   render(
-    <LanguageProvider>
-      <Marketplace setView={navigate} />
-    </LanguageProvider>,
+    <MemoryRouter initialEntries={[path]}><LanguageProvider>
+      <Routes>
+        <Route path="/marketplace" element={<Marketplace setView={navigate} />} />
+        <Route path="/marketplace/:kind/:id" element={<ProductPage setView={navigate} />} />
+      </Routes>
+    </LanguageProvider></MemoryRouter>,
   );
   return navigate;
 };
@@ -46,24 +52,26 @@ const response = (
 });
 const storeTab = () =>
   fireEvent.click(screen.getByRole("button", { name: "Catálogo da loja" }));
+const categories = { ok: true, json: async () => [{ publicId: "cat-solar", nome: "Solar" }] };
 
 describe("Marketplace discovery and Studio handoff", () => {
-  it("opens the Studio, focuses the catalog and keeps the homepage free of live canvases", () => {
-    const navigate = mount();
+  it("links to the independent areas and demonstrates the steps without mounting a canvas", () => {
+    render(<MemoryRouter><LanguageProvider><LandingPage /></LanguageProvider></MemoryRouter>);
     expect(document.querySelector("canvas")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Criar meu óculos" }));
-    expect(navigate).toHaveBeenCalledWith("create");
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    const heading = screen.getByRole("heading", {
-      name: "Clássicos. Com a sua assinatura.",
-    });
-    heading.scrollIntoView = vi.fn();
-    fireEvent.click(screen.getByRole("button", { name: "Explorar a coleção" }));
-    expect(heading).toHaveFocus();
-    expect(heading.scrollIntoView).toHaveBeenCalledWith({
-      behavior: "auto",
-      block: "start",
-    });
+    expect(screen.getAllByRole("link", { name: "Criar meu óculos" })[0]).toHaveAttribute("href", "/create");
+    expect(screen.getAllByRole("link", { name: "Explorar armações" })[0]).toHaveAttribute("href", "/marketplace");
+    fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+    expect(screen.getByRole("button", { name: "Personalizar" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Mude cores, materiais e acabamentos/)).toBeInTheDocument();
+  });
+  it("opens an individual demo frame and returns with the active filters", () => {
+    mount("/marketplace?color=green&min=180");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("link", { name: "Ver detalhes Luna Frame" }));
+    expect(screen.getByRole("heading", { name: "Luna Frame", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("Base demonstrativa")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Voltar ao marketplace" }));
+    expect(screen.getAllByRole("article")).toHaveLength(1);
   });
   it("combines shape/material/search and restores all models after an empty result", () => {
     mount();
@@ -133,7 +141,7 @@ describe("Marketplace discovery and Studio handoff", () => {
     localStorage.setItem("opticus_favorites", '{"invalid":true}');
     mount();
     expect(
-      screen.getByRole("button", { name: "Create my eyewear" }),
+      screen.getByRole("button", { name: "Studio frames" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("searchbox", { name: "Search models" }),
@@ -146,10 +154,8 @@ describe("Store catalog states", () => {
   it("loads only on demand and shows a genuine empty catalog", async () => {
     let resolve: (value: unknown) => void;
     const fetch = vi.fn(
-      () =>
-        new Promise((r) => {
-          resolve = r;
-        }),
+      (url: string) => url.endsWith("/categories") ? Promise.resolve(categories)
+        : new Promise((r) => { resolve = r; }),
     );
     vi.stubGlobal("fetch", fetch);
     mount();
@@ -165,12 +171,12 @@ describe("Store catalog states", () => {
     expect(screen.queryByRole("heading", { name: "Nova Square" })).toBeNull();
   });
   it("recovers from an API error through retry", async () => {
-    const fetch = vi
-      .fn()
+    const products = vi.fn()
       .mockResolvedValueOnce({ ok: false })
       .mockResolvedValueOnce(
         response([{ publicId: "produto-1", nome: "Armação da loja", preco: "230.50" }]),
       );
+    const fetch = vi.fn((url: string) => url.endsWith("/categories") ? Promise.resolve(categories) : products());
     vi.stubGlobal("fetch", fetch);
     mount();
     storeTab();
@@ -184,11 +190,8 @@ describe("Store catalog states", () => {
     expect(screen.getByText("R$ 230,50")).toBeInTheDocument();
   });
   it("keeps the server search in pagination and aborts requests when leaving the store", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        response([{ publicId: "produto-1", nome: "Solar", preco: 220 }], 13, 2),
-      );
+    const fetch = vi.fn((url: string, _options: RequestInit) => Promise.resolve(url.endsWith("/categories")
+      ? categories : response([{ publicId: "produto-1", nome: "Solar", preco: 220 }], 13, 2)));
     vi.stubGlobal("fetch", fetch);
     mount();
     storeTab();
@@ -197,16 +200,33 @@ describe("Store catalog states", () => {
       screen.getByRole("searchbox", { name: "Buscar no catálogo da loja" }),
       { target: { value: "solar" } },
     );
+    fireEvent.change(screen.getByLabelText("Preço mín. (R$)"), { target: { value: "190,20" } });
     fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
     await screen.findByRole("heading", { name: "Solar" });
     fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     await waitFor(() =>
       expect(fetch.mock.lastCall![0]).toContain("page=2&limit=12&search=solar"),
     );
+    expect(fetch.mock.lastCall![0]).toContain("minPrice=190.2");
     const signal = fetch.mock.lastCall![1].signal;
-    fireEvent.click(screen.getByRole("button", { name: /Modelos do Studio/ }));
-    expect(signal.aborted).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Bases do Studio" }));
+    expect(signal?.aborted).toBe(true);
     expect(screen.getAllByRole("article")).toHaveLength(4);
+  });
+  it("loads a published store product at its permanent URL", async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({
+        publicId: "store-frame", nome: "Solar da loja", preco: "299.99", categoria_nome: "Solar",
+        estoque_quantidade: null, descricao: "Acetato da coleção da loja.", ativo: true,
+      }),
+    });
+    vi.stubGlobal("fetch", fetch);
+    mount("/marketplace/produtos/store-frame");
+    expect(await screen.findByRole("heading", { level: 1, name: "Solar da loja" })).toBeInTheDocument();
+    expect(screen.getByText("R$ 299,99")).toBeInTheDocument();
+    expect(screen.getByText("Disponibilidade a confirmar com a loja")).toBeInTheDocument();
+    expect(fetch.mock.lastCall![0]).toContain("/products/store-frame");
+    expect(screen.getByRole("link", { name: "Voltar ao marketplace" })).toHaveAttribute("href", "/marketplace?catalog=store");
   });
   it("rejects a malformed API response rather than displaying a fake empty state", async () => {
     vi.stubGlobal(

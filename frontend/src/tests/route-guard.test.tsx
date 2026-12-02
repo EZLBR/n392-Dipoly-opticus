@@ -52,6 +52,7 @@ vi.mock("../contexts/CartContext", () => ({ useCart: () => ({ cart: [{ id: "x", 
 // Cada página privada registra se chegou a montar.
 const mounted = vi.hoisted(() => [] as string[]);
 vi.mock("../components/Marketplace", () => ({ default: () => <h1>Explorer page</h1> }));
+vi.mock("../components/LandingPage", () => ({ default: () => <h1>Landing page</h1> }));
 vi.mock("../components/CreatorStudio", () => ({ default: () => { mounted.push("studio"); return <h1>Studio page</h1>; } }));
 vi.mock("../components/DesignsGallery", () => ({ default: () => { mounted.push("designs"); return <h1>Designs page</h1>; } }));
 vi.mock("../components/Cart", () => ({ default: () => { mounted.push("cart"); return <h1>Cart page</h1>; } }));
@@ -105,10 +106,13 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("FE-08: visitors only reach the Explorer and authentication", () => {
-  it("keeps the Explorer and login public", async () => {
+describe("FE-08: visitors reach public pages and authentication", () => {
+  it("keeps the independent landing page, marketplace and login public", async () => {
     renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Landing page" })).toBeInTheDocument();
+    fireEvent.click(nav().getByRole("link", { name: "EXPLORE" }));
     expect(await screen.findByRole("heading", { name: "Explorer page" })).toBeInTheDocument();
+    expect(path()).toBe("/marketplace");
     cleanup();
     renderApp("/login");
     expect(await screen.findByLabelText("Email address")).toBeInTheDocument();
@@ -124,7 +128,7 @@ describe("FE-08: visitors only reach the Explorer and authentication", () => {
 
   it("marks private navigation for visitors and hides the cart count", async () => {
     renderApp("/");
-    await screen.findByRole("heading", { name: "Explorer page" });
+    await screen.findByRole("heading", { name: "Landing page" });
     for (const label of ["STUDIO", "MY DESIGNS", "CART"]) {
       expect(nav().getByRole("link", { name: locked(label) })).toHaveAttribute("title", "Sign in required");
     }
@@ -177,8 +181,8 @@ describe("FE-08: visitors only reach the Explorer and authentication", () => {
   });
 
   it.each([
-    ["client", "/staff-dashboard", "/", "Explorer page"],
-    ["client", "/factory-dashboard", "/", "Explorer page"],
+    ["client", "/staff-dashboard", "/", "Landing page"],
+    ["client", "/factory-dashboard", "/", "Landing page"],
     ["staff", "/orders", "/staff-dashboard", "Staff page"],
     ["factory", "/create", "/factory-dashboard", "Factory page"],
   ])("redirects a %s away from %s", async (role, privatePath, home, heading) => {
@@ -195,12 +199,12 @@ describe("FE-08: visitors only reach the Explorer and authentication", () => {
     expect(nav().getByRole("link", { name: "STUDIO" })).not.toHaveAttribute("title");
   });
 
-  it("takes the user back to the Explorer on logout and blocks private pages again", async () => {
+  it("takes the user back to the landing page on logout and blocks private pages again", async () => {
     auth.set({ session: { role: "client", name: "Ana" } });
     renderApp("/create");
     await screen.findByRole("heading", { name: "Studio page" });
     fireEvent.click(screen.getByRole("button", { name: /Logout/ }));
-    expect(await screen.findByRole("heading", { name: "Explorer page" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Landing page" })).toBeInTheDocument();
     fireEvent.click(nav().getByRole("link", { name: locked("CART") }));
     expect(await screen.findByRole("note")).toBeInTheDocument();
     expect(mounted).not.toContain("cart");

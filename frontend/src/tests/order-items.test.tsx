@@ -46,8 +46,9 @@ function Session({ role }: { role: Role }) {
 function abrirDetalhes(Component: React.ComponentType, role: Role, textoDaLinha: string) {
   render(<AuthProvider><LanguageProvider><Session role={role} /><Component /></LanguageProvider></AuthProvider>);
   fireEvent.click(screen.getByText("Authorize"));
-  fireEvent.contextMenu(screen.getByText(textoDaLinha));
-  fireEvent.click(screen.getByRole("button", { name: /View details/ }));
+  const row = screen.getByText(textoDaLinha).closest("tr");
+  if (!row) throw new Error("Order row was not rendered");
+  fireEvent.click(within(row).getByRole("button", { name: /View details/ }));
 }
 
 beforeEach(() => {

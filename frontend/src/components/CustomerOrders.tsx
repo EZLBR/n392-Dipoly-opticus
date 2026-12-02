@@ -7,6 +7,7 @@ import { useTranslation } from "../contexts/LanguageContext";
 import { label } from "../eyewear/config";
 import type { OrderItem } from "../types/domain";
 import { resumoDosItens } from "../utils/orderItems";
+import { formatMoney } from "../utils/money";
 import "./customer-orders.css";
 
 interface OrderSummary {
@@ -124,7 +125,6 @@ function OrderView({ token, publicId, page }: { token: string; publicId?: string
   }, [token, publicId, page, attempt]);
 
   const locale = language === "pt" ? "pt-BR" : "en";
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency: "BRL" });
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const date = (value: string | null) => value && !Number.isNaN(Date.parse(value))
     ? <time dateTime={value}>{dateTime.format(new Date(value))}</time>
@@ -153,7 +153,7 @@ function OrderView({ token, publicId, page }: { token: string; publicId?: string
           <h2>{resumoDosItens(order)}</h2>
           <dl className="customer-order-fields">
             <div><dt>{t("orders-status")}</dt><dd>{status(order.status)}</dd></div>
-            <div><dt>{t("orders-total")}</dt><dd>{money.format(Number(order.total))}</dd></div>
+            <div><dt>{t("orders-total")}</dt><dd>{formatMoney(Number(order.total), language)}</dd></div>
             <div><dt>{t("orders-date")}</dt><dd>{date(order.createdAt)}</dd></div>
           </dl>
         </header>
@@ -165,8 +165,8 @@ function OrderView({ token, publicId, page }: { token: string; publicId?: string
                 <h3 id={`order-item-${index}`}>{item.productName}</h3>
                 <dl className="customer-order-fields">
                   <div><dt>{t("orders-quantity")}</dt><dd>{item.quantity}</dd></div>
-                  <div><dt>{t("orders-unit-price")}</dt><dd>{money.format(Number(item.unitPrice))}</dd></div>
-                  <div><dt>{t("orders-item-total")}</dt><dd>{money.format(Number(item.total))}</dd></div>
+                  <div><dt>{t("orders-unit-price")}</dt><dd>{formatMoney(Number(item.unitPrice), language)}</dd></div>
+                  <div><dt>{t("orders-item-total")}</dt><dd>{formatMoney(Number(item.total), language)}</dd></div>
                 </dl>
                 <Specifications specs={item.customSpecs as Record<string, unknown>} headingId={`order-item-${index}-specs`} level={4} />
               </article>
@@ -200,7 +200,7 @@ function OrderView({ token, publicId, page }: { token: string; publicId?: string
             <li key={order.publicId} className="customer-orders-section">
               <Link to={`/orders/${encodeURIComponent(order.publicId)}`}>{resumoDosItens(order)}</Link>
               <span>{status(order.status)}</span>
-              <span>{money.format(Number(order.total))}</span>
+              <span>{formatMoney(Number(order.total), language)}</span>
               {date(order.createdAt)}
             </li>
           ))}

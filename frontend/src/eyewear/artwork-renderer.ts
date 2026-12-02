@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
 import { isMetal, type EyewearConfig } from "./config";
 import { lensShape, proportions, type EyewearModel } from "./geometry";
-import { isImageLayer, type DrawingLayer, type ImageLayer, type TextLayer } from "./artwork";
+import { artworkFontFamilies, isImageLayer, type DrawingLayer, type ImageLayer, type TextLayer } from "./artwork";
 import { drawingAspect, paintStrokes } from "./drawing";
 
 function upperEdge(shape: THREE.Shape, x: number) {
@@ -91,7 +91,7 @@ export function createTextTexture(layer: TextLayer): { texture: THREE.Texture; a
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Unable to create text texture");
-  const family = { sans: "Arial, sans-serif", serif: "Georgia, serif", mono: "monospace" }[layer.font];
+  const family = artworkFontFamilies[layer.font];
   context.font = `bold 96px ${family}`;
   canvas.width = Math.min(2048, Math.max(64, Math.ceil(context.measureText(layer.text).width) + 32));
   canvas.height = 144;
