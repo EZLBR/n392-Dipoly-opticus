@@ -11,6 +11,7 @@ import { fetchSimulatedCheckoutHtml, confirmSimulatedPayment } from "../utils/si
 import { ProblemError } from "../api/client";
 import { hasUnapprovedCustomization } from "../eyewear/artwork";
 import { normalizeConfig } from "../eyewear/config";
+import { hasRole, ORDER_ROLES } from "../routes/access";
 
 interface SimulatedCheckout {
   html: string;
@@ -124,9 +125,15 @@ export default function Cart({ setView }: { setView: (view: string) => void }) {
     setConfirmingPayment(true);
     try {
       await confirmSimulatedPayment(checkout.billingId);
-      // O servidor já tirou do carrinho os itens pagos; o `?payment=success`
-      // só mostra a confirmação e recarrega o carrinho (CART-01).
-      window.location.href = "/?payment=success";
+      if (checkout.token !== localStorage.getItem("opticus_token")) return;
+      // A confirmação do servidor libera o acompanhamento do pedido.
+      void refresh();
+      setSimulatedCheckout(null);
+      if (hasRole(session?.role, ORDER_ROLES)) {
+        setView("orders");
+      } else {
+        showToast(t("cart-simulation-confirmed"));
+      }
     } catch (err) {
       const detail = err instanceof ProblemError ? localizeProblem(err.problem, language) : "";
       alert(
@@ -427,7 +434,7 @@ export default function Cart({ setView }: { setView: (view: string) => void }) {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--color-hint)" }}>
                 <span>{t("cart-shipping")}</span>
-                <span style={{ color: "#22c55e", fontWeight: "600" }}>{t("cart-free-express")}</span>
+                <span style={{ fontWeight: "600", textAlign: "right" }}>{t("cart-fulfillment-to-confirm")}</span>
               </div>
 
               <div style={{ borderTop: "1px dashed rgba(255,255,255,0.08)", margin: "8px 0" }} />
