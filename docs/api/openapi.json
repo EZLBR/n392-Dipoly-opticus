@@ -765,6 +765,7 @@
           "Catálogo"
         ],
         "summary": "Listar produtos ativos",
+        "description": "A faixa de preço e a ordenação são aplicadas antes da paginação. Quando os dois limites são informados, minPrice deve ser menor ou igual a maxPrice.",
         "responses": {
           "200": {
             "description": "Página de produtos.",
@@ -792,6 +793,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
           }
         },
         "security": [],
@@ -812,6 +816,44 @@
             "description": "Busca literal no nome e na descrição, sem diferenciar maiúsculas.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "required": false,
+            "description": "Preço mínimo inclusivo em reais.",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 99999999.99
+            }
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "required": false,
+            "description": "Preço máximo inclusivo em reais. Deve ser maior ou igual a minPrice.",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 99999999.99
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Ordenação com desempate pelo identificador interno em ordem decrescente.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "price-asc",
+                "price-desc",
+                "name-asc",
+                "newest"
+              ],
+              "default": "newest"
             }
           },
           {

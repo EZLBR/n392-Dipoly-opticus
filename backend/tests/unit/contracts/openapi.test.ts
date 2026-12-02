@@ -9,13 +9,17 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { getProductsQuerySchema } from "../../../src/dtos/product/product.dto.js";
 
 const backend = new URL("../../../", import.meta.url);
 const ler = (caminho: string) => readFileSync(new URL(caminho, backend), "utf8");
 
 const spec = JSON.parse(ler("../docs/api/openapi.json")) as {
   openapi: string;
-  paths: Record<string, Record<string, { responses?: Record<string, unknown> }>>;
+  paths: Record<string, Record<string, {
+    responses?: Record<string, unknown>;
+    parameters?: Array<{ name: string; in: string; schema: Record<string, unknown> }>;
+  }>>;
   components: { schemas: Record<string, unknown>; responses: Record<string, unknown> };
 };
 
@@ -62,6 +66,20 @@ describe("especificação OpenAPI", () => {
     const codigo = rotasDoCodigo();
     expect(codigo.length).toBeGreaterThan(30);
     expect(rotasDaSpec()).toEqual(codigo);
+  });
+
+  it("documenta os filtros e a ordenação aceitos pela listagem de produtos", () => {
+    const parameters = spec.paths["/api/products"].get.parameters ?? [];
+    const queryParameters = parameters.filter(parameter => parameter.in === "query");
+    expect(queryParameters.map(parameter => parameter.name).sort()).toEqual(
+      Object.keys(getProductsQuerySchema.shape).sort(),
+    );
+    const schemas = Object.fromEntries(queryParameters.map(parameter => [parameter.name, parameter.schema]));
+    expect(schemas.minPrice).toMatchObject({ type: "number", minimum: 0, maximum: 99_999_999.99 });
+    expect(schemas.maxPrice).toMatchObject({ type: "number", minimum: 0, maximum: 99_999_999.99 });
+    expect(schemas.sort).toMatchObject({
+      type: "string", enum: ["price-asc", "price-desc", "name-asc", "newest"], default: "newest",
+    });
   });
 
   it("toda operação tem respostas, e toda referência existe", () => {

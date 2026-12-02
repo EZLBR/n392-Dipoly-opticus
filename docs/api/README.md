@@ -55,6 +55,15 @@ migrados para o Prisma.
 - `PUT /api/products/:publicId` **sem** o campo `ativo` mantém o estado atual. Para reativar
   um produto desativado, envie `"ativo": true`.
 - A busca (`search`) é literal: `%` e `_` não funcionam como curinga.
+- `GET /api/products` aceita `minPrice` e `maxPrice` como limites inclusivos em reais,
+  entre 0 e 99.999.999,99. Quando ambos são informados, `minPrice` deve ser menor ou
+  igual a `maxPrice`. Limites inválidos ou invertidos respondem **400**.
+- `sort` aceita `price-asc` (menor preço), `price-desc` (maior preço),
+  `name-asc` (nome crescente) e `newest` (mais recente, padrão). O identificador
+  interno em ordem decrescente resolve empates.
+- Os filtros de preço e a ordenação são aplicados antes da paginação. Exemplo de
+  consulta com faixa de preço e ordenação por menor preço
+  `GET /api/products?minPrice=100&maxPrice=500&sort=price-asc&page=1&limit=20`.
 
 ## Estoque
 
